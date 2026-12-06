@@ -1,0 +1,11 @@
+/node_modules/
+/dist/
+
+# Keep local settings and estimating data out of version control.
+.env
+.env.*
+*.log
+Tantiya-backup-*.json
+Tantiya-Works-backup-*.json
+*-BOQ.pdf
+*-BOQ.xlsx
