@@ -1,3 +1,4 @@
+import { costType, costTypes, projectCosting } from './costing.js';
 import { calculators, calculate, cents, date, number, php, priceFor, starterPrices, starterSource, total, uid } from './estimate.js';
 import { load, save, readBackup, mergeBackup } from './storage.js';
 import { download, exportExcel, exportPdf } from './exports.js';
@@ -39,7 +40,7 @@ try { state = load(); } catch {
 let page = 'calculator';
 let tool = 'slab';
 let currentProject = null;
-const sampleProjectId = '1a0c33f8-0284-45a9-8fd7-892852856ce7';
+const sampleProjectId = 'eb35484c-6c25-4236-ba2e-272c125aa154';
 let quote;
 let messageTimer;
 
@@ -199,7 +200,7 @@ function projects() {
   return header('Projects', 'Open a saved estimate or start a new bill of quantities.', actions) +
     (state.projects.length ? `<div class="project-list">${[...state.projects].reverse().map(item => `<article class="panel project-card">
       <p class="eyebrow">${item.sections.length} work item${item.sections.length === 1 ? '' : 's'}</p><h2>${escape(item.name)}</h2>
-      <p>${escape(item.location || 'Local project')} · ${item.updated}</p><strong>${php(total(itemLines(item)))}</strong>
+      <p>${escape(item.location || 'Local project')} · ${item.updated}</p><strong>${php(projectCosting(item).quoted)}</strong>
       ${button('Open project', 'open-project', item.id, 'secondary')}</article>`).join('')}</div>` :
       `<div class="panel empty"><h2>No saved projects yet</h2><p>Create a project here or add a takeoff from a calculator.</p>
       ${button('Open calculators', 'page', 'calculator')}</div>`);
@@ -210,13 +211,14 @@ function projectDetail(project) {
   const actions = button('Edit project', 'edit-project') + button('＋ Manual item', 'manual', '', 'primary');
   return button('All projects', 'page', 'projects', 'text-button back') +
     header(project.name, [project.location, 'Updated ' + project.updated].filter(Boolean).map(escape).join(' · '), actions) +
-    `<div class="project-summary"><div><span>ESTIMATED TOTAL</span><strong>${php(total(lines))}</strong></div>
+    `<div class="project-summary"><div><span>QUOTED TOTAL</span><strong>${php(projectCosting(project).quoted)}</strong></div>
       ${lines.length ? `<div class="actions">${button('Download PDF', 'pdf')}${button('Download Excel', 'xlsx')}</div>` : ''}</div>` +
+    `<section class="panel boq-section"><div class="panel-heading"><h2>Project costing</h2>${button("Edit overhead and markup", "cost-settings")}</div><dl class="cost-breakdown">${projectCosting(project).rows.map(([label, amount]) => `<div><dt>${label}</dt><dd>${php(amount / 100)}</dd></div>`).join("")}</dl></section>` +
     (lines.length ? project.sections.map((section, index) => `<section class="panel boq-section">
       <div class="panel-heading"><div><p class="eyebrow">WORK ITEM ${String(index + 1).padStart(2, '0')}</p><h2>${escape(section.name)}</h2>
       ${section.inputs ? `<p>${escape(section.inputs)}</p>` : ''}</div>${button('Remove item', 'remove', section.id, 'text-button')}</div>
       ${tableRegion('BOQ material lines', `<table class="boq"><thead><tr>${['Description', 'Quantity', 'Unit rate', 'Amount', 'Action'].map(column).join('')}</tr></thead>
-      <tbody>${section.lines.map(line => `<tr><th scope="row">${escape(line.name)}<small>${escape(line.source)}</small></th>
+      <tbody>${section.lines.map(line => `<tr><th scope="row">${escape(line.name)}<small>${costType(line)} · ${escape(line.source)}</small></th>
         <td>${number(line.qty, 4)} ${escape(line.unit)}</td><td>${php(line.rate)}</td><td>${php(cents(line) / 100)}</td>
         <td>${button('<span>Edit<span class="sr-only"> ' + escape(line.name) + '</span></span>', 'edit-line', section.id + '/' + line.id, 'text-button')}</td></tr>`).join('')}</tbody></table>`)}
       ${section.method ? `<p class="basis">${escape(section.method)}</p>` : ''}</section>`).join('') :
@@ -289,6 +291,18 @@ function openSampleProject() {
       const inputs = Object.fromEntries(calc.fields.map(field => [field.key, field.value]));
       return takeoffSection(calc.name, calculate(id, inputs, {}));
     });
+    project.overhead = 8;
+    project.markup = 10;
+    project.sections.push({
+      id: uid(), name: 'Workshop site costs', inputs: '', method: 'Illustrative allowances for this sample project.',
+      lines: [
+        ['Labor', 'Installation crew', 6, 'person-day', 850],
+        ['Equipment', 'Plate compactor rental', 2, 'day', 1200],
+        ['Delivery', 'Material delivery', 1, 'trip', 1800],
+      ].map(([costType, name, qty, unit, rate]) => ({
+        id: uid(), costType, name, qty, unit, rate, trade: 'Manual', source: 'Backyard Workshop · illustrative allowance',
+      })),
+    });
     next.projects.push(project);
   })) go('projects', sampleProjectId);
 }
@@ -336,6 +350,7 @@ function lineForm(section, line) {
     starterPrices.map(item => `<option value="${item.id}">${escape(item.name)}</option>`).join('') + '</select></label>';
   modal(existing ? 'Edit BOQ line' : 'Add manual item',
     (existing ? '' : textField('section', 'Work item name') + catalog) +
+    `<label class="field">Cost type<select name="costType">${costTypes.map(type => `<option${type === (line ? costType(line) : "Other") ? " selected" : ""}>${type}</option>`).join("")}</select></label>` +
     textField('name', 'Description', line?.name, 160) +
     `<div class="form-grid">${textField('unit', 'Unit', line?.unit || 'lot', 20)}
       ${numeric('qty', 'Quantity', line?.qty ?? 1, { min: 0.0001, max: 1e9, step: 0.0001 })}
@@ -343,7 +358,7 @@ function lineForm(section, line) {
     textField('source', 'Rate source (optional)', line?.source, 280, false),
     existing ? 'Save line' : 'Add item', fields => {
       const item = { id: line?.id ?? uid(), name: fields.name.trim(), unit: fields.unit.trim(),
-        qty: Number(fields.qty), rate: Number(fields.rate), trade: line?.trade ?? 'Manual',
+        costType: fields.costType, qty: Number(fields.qty), rate: Number(fields.rate), trade: line?.trade ?? 'Manual',
         source: fields.source.trim() || 'Manual · ' + date() };
       if (!item.name || !item.unit || (!existing && !fields.section.trim())) return announce('Fill in the required fields.');
       if (!validAmount(item)) return announce('Reduce the amount or split it into separate lines.');
@@ -364,6 +379,7 @@ function lineForm(section, line) {
     if (!event.target.value) return;
     const item = priceFor(event.target.value, state.prices);
     const fields = event.target.form.elements;
+    fields.costType.value = 'Materials';
     fields.namedItem('name').value = item.name;
     fields.namedItem('unit').value = item.unit;
     fields.namedItem('rate').value = item.rate;
@@ -406,6 +422,17 @@ const actions = {
       project.location = fields.location.trim();
     })) finish('Project details saved.', 'edit-project');
   }),
+  'cost-settings': () => {
+    const project = selectedProject();
+    const percent = { unit: '%', max: 1000, step: 0.01 };
+    modal('Project costing', numeric('overhead', 'Overhead on direct cost', project.overhead ?? 0, percent) +
+      numeric('markup', 'Markup on direct cost plus overhead', project.markup ?? 0, percent), 'Save costing', fields => {
+      if (saveProject(project.id, item => {
+        item.overhead = Number(fields.overhead);
+        item.markup = Number(fields.markup);
+      })) finish('Project costing saved.', 'cost-settings');
+    });
+  },
   manual: () => lineForm(),
   'edit-line': value => {
     const [sectionId, lineId] = value.split('/');

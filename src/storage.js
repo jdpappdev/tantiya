@@ -1,3 +1,4 @@
+import { costTypes } from './costing.js';
 import { cents, starterPrices, uid } from './estimate.js';
 
 // The persisted key and file format predate the shorter brand name.
@@ -9,7 +10,7 @@ const isId = value => typeof value === 'string' && /^[a-f\d-]{36}$/i.test(value)
 const isNumber = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
 const hasPrecision = (value, digits) => value === Number(value.toFixed(digits));
 const validLine = line => line && isId(line.id) && isText(line.name, 160) &&
-  isText(line.unit, 20) && isText(line.trade, 60) && isText(line.source, 280) &&
+  (line.costType === undefined || costTypes.includes(line.costType)) && isText(line.unit, 20) && isText(line.trade, 60) && isText(line.source, 280) &&
   isNumber(line.qty, 0.0001, 1e9) && hasPrecision(line.qty, 4) &&
   isNumber(line.rate, 0, 1e9) && hasPrecision(line.rate, 2) && cents(line) <= 1e12;
 const validSection = section => section && isId(section.id) && isText(section.name, 120) &&
@@ -18,6 +19,7 @@ const validSection = section => section && isId(section.id) && isText(section.na
   new Set(section.lines.map(line => line.id)).size === section.lines.length;
 const validProject = project => project && isId(project.id) && isText(project.name, 120) &&
   isText(project.location, 120, 0) && isDate(project.date) && isDate(project.updated) &&
+  [project.overhead, project.markup].every(rate => rate === undefined || (isNumber(rate, 0, 1000) && hasPrecision(rate, 2))) &&
   Array.isArray(project.sections) && project.sections.every(validSection) &&
   new Set(project.sections.map(section => section.id)).size === project.sections.length;
 

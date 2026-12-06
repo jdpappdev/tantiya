@@ -1,7 +1,8 @@
+import { costType, costTypes, projectCosting } from './costing.js';
 import ExcelJS from 'exceljs/dist/exceljs.min.js';
 import pdfMake from 'pdfmake/build/pdfmake.js';
 import fonts from 'pdfmake/build/vfs_fonts.js';
-import { cents, number, php, total } from './estimate.js';
+import { cents, number, php } from './estimate.js';
 import { wordmarkForPdf } from './brand.js';
 
 pdfMake.addVirtualFileSystem(fonts);
@@ -28,7 +29,7 @@ export async function exportExcel(project) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Tantiya';
   const sheet = workbook.addWorksheet('Bill of quantities', { views: [{ state: 'frozen', ySplit: 5 }] });
-  sheet.columns = [25, 39, 15, 12, 21, 21, 61].map(width => ({ width }));
+  sheet.columns = [25, 39, 15, 12, 21, 21, 61, 18].map(width => ({ width }));
   sheet.mergeCells('A1:G1');
   sheet.getCell('A1').value = 'TANTIYA / BILL OF QUANTITIES';
   sheet.getCell('A1').font = { bold: true, size: 16, color: { argb: 'FF011642' } };
@@ -40,10 +41,10 @@ export async function exportExcel(project) {
   sheet.mergeCells('A3:G3');
   sheet.getCell('A3').value = 'Last updated ' + project.updated + ' · Philippine pesos (PHP)';
   sheet.addRow([]);
-  styleHeading(sheet.addRow(headings));
+  styleHeading(sheet.addRow([...headings, "Cost type"]));
   const lines = linesOf(project);
   for (const line of lines) {
-    const row = sheet.addRow([line.section, line.name, line.qty, line.unit, line.rate, null, line.source]);
+    const row = sheet.addRow([line.section, line.name, line.qty, line.unit, line.rate, null, line.source, costType(line)]);
     row.getCell(6).value = { formula: 'ROUND(C' + row.number + '*E' + row.number + ',2)', result: cents(line) / 100 };
     row.getCell(3).numFmt = '#,##0.####';
     row.getCell(5).numFmt = '#,##0.00';
@@ -51,11 +52,24 @@ export async function exportExcel(project) {
     row.alignment = { vertical: 'middle', wrapText: true };
     row.height = 30;
   }
-  const last = sheet.addRow(['Estimated total']);
-  last.getCell(6).value = { formula: 'SUM(F6:F' + (last.number - 1) + ')', result: total(lines) };
-  last.getCell(6).numFmt = '#,##0.00';
-  styleHeading(last);
-  sheet.autoFilter = { from: 'A5', to: 'G' + (last.number - 1) };
+  const end = sheet.lastRow.number;
+  sheet.autoFilter = { from: 'A5', to: 'H' + end };
+  const first = end + 1;
+  const direct = first + costTypes.length;
+  const formulas = [
+    ...costTypes.map((type, index) => `SUMIF(H6:H${end},A${first + index},F6:F${end})`),
+    `SUM(F${first}:F${direct - 1})`,
+    `ROUND(F${direct}*${project.overhead ?? 0}/100,2)`,
+    `ROUND((F${direct}+F${direct + 1})*${project.markup ?? 0}/100,2)`,
+    `SUM(F${direct}:F${direct + 2})`,
+  ];
+  projectCosting(project).rows.forEach(([label, amount], index) => {
+    const row = sheet.addRow([label]);
+    sheet.mergeCells(row.number, 1, row.number, 5);
+    row.getCell(6).value = { formula: formulas[index], result: amount / 100 };
+    row.getCell(6).numFmt = '#,##0.00';
+    if (index === formulas.length - 1) styleHeading(row);
+  });
 
   const basis = workbook.addWorksheet('Estimate basis');
   basis.columns = [32, 80, 88].map(width => ({ width }));
@@ -80,16 +94,16 @@ export async function exportPdf(project) {
   const wordmark = await wordmarkForPdf();
   const lines = linesOf(project);
   const entries = lines.map(line => [
-    line.section, { stack: [{ text: line.name }, { text: line.source, color: '#465875', fontSize: 7 }] },
+    line.section, { stack: [{ text: line.name }, { text: costType(line) + ' · ' + line.source, color: '#465875', fontSize: 7 }] },
     { text: number(line.qty, 4), alignment: 'right' },
     line.unit,
     { text: php(line.rate).slice(1), alignment: 'right' },
     { text: php(cents(line) / 100).slice(1), alignment: 'right' },
   ]);
-  const summary = [
-    { text: 'Estimated total (PHP)', colSpan: 5, bold: true }, {}, {}, {}, {},
-    { text: php(total(lines)).slice(1), bold: true, alignment: 'right' },
-  ];
+  const summary = projectCosting(project).rows.map(([label, amount]) => [
+    { text: label, colSpan: 5, bold: true }, {}, {}, {}, {},
+    { text: php(amount / 100).slice(1), bold: true, alignment: 'right' },
+  ]);
   const doc = pdfMake.createPdf({
     info: { title: project.name + ' — Bill of quantities', author: 'Tantiya' },
     pageSize: 'A4', pageMargins: [36, 35, 36, 42],
@@ -103,7 +117,7 @@ export async function exportPdf(project) {
       {
         table: {
           headerRows: 1, dontBreakRows: true, widths: [76, '*', 51, 32, 75, 81],
-          body: [headings.slice(0, 6).map(text => ({ text, color: 'white', bold: true })), ...entries, summary],
+          body: [headings.slice(0, 6).map(text => ({ text, color: 'white', bold: true })), ...entries, ...summary],
         },
         layout: {
           fillColor: (row, node) => row === 0 ? '#011642' : row === node.table.body.length - 1 ? '#fff0cf' : row % 2 === 0 ? '#f0f4f9' : '#ffffff',

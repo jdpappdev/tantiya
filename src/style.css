@@ -213,3 +213,7 @@ dialog::backdrop { background: #011642a8; }
   .theme-switch input { appearance: auto; }
   .theme-switch input::before { display: none; }
 }
+.cost-breakdown {max-width:44rem;margin:1rem 0 0}
+.cost-breakdown div {display:flex;justify-content:space-between;gap:1rem;padding:.35rem 0}
+.cost-breakdown dd {margin:0;font-variant-numeric:tabular-nums}
+.cost-breakdown div:last-child {font-weight:800}
