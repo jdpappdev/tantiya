@@ -24,7 +24,6 @@
   --focus: light-dark(#345c94, #9ac3ff);
   --danger: light-dark(#8b3127, #ffb7ae);
   --invalid: light-dark(#a33026, #f28b81);
-  --logo-backdrop: light-dark(transparent, #f5f8fc);
   --mono: "Cascadia Mono", Consolas, monospace;
   font: 400 16px/1.5 "Manrope Variable", "Segoe UI", sans-serif;
   color: var(--ink);
@@ -56,7 +55,7 @@ h2 { font-size: 1.65rem; font-weight: 800; letter-spacing: -.046em; }
   background: var(--sheet); color: var(--ink); padding: 22px 17px 20px; border-inline-end: 1px solid var(--line);
 }
 .brand { margin: 0 7px 32px; }
-.brand-mark { display: block; width: min(100%, 178px); height: auto; border-radius: 3px; background: var(--logo-backdrop); box-shadow: 0 0 0 6px var(--logo-backdrop); }
+.brand-mark { display: block; width: min(100%, 178px); height: auto; }
 .nav-title, .eyebrow, .estimate-total > span:first-child, .project-summary span { font-family: var(--mono); font-size: .73rem; letter-spacing: .09em; font-weight: 700; text-transform: uppercase; }
 .nav-title { color: var(--muted); margin: 0 10px 9px; display: block; }
 .sidebar nav button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin: 0 0 4px; border: 1px solid transparent; color: var(--slate); background: transparent; text-align: left; border-radius: 7px; font-size: .89rem; font-weight: 700; min-height: 43px; }

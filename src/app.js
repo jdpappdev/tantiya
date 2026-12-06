@@ -3,7 +3,7 @@ import { load, save, readBackup, mergeBackup } from './storage.js';
 import { download, exportExcel, exportPdf } from './exports.js';
 import { drawSketch } from './sketch.js';
 import logo from './logo.svg';
-import { wordmark, wordmarkWidth, wordmarkHeight } from './brand.js';
+import { wordmarkForTheme, wordmarkWidth, wordmarkHeight } from './brand.js';
 import calculatorIcon from './icons/calculator.svg';
 import projectsIcon from './icons/folder-open.svg';
 import pricesIcon from './icons/book-open-text.svg';
@@ -98,7 +98,7 @@ function render() {
       <span class="offline"><span class="local-dot"></span>Offline ready</span>
     </div></div>
     <main id="workspace">${storageError ? `<p class="notice" role="alert">${escape(storageError)}</p>` : ''}${content}</main></div>`;
-  app.querySelector('.brand-mark').src = wordmark;
+  app.querySelector('.brand-mark').src = wordmarkForTheme(isDark());
   if (page === 'calculator') refreshQuote();
 }
 
@@ -170,7 +170,9 @@ function refreshQuote() {
 }
 
 function refreshTheme() {
-  document.querySelector('#dark-mode').checked = isDark();
+  const dark = isDark();
+  document.querySelector('#dark-mode').checked = dark;
+  app.querySelector('.brand-mark').src = wordmarkForTheme(dark);
   if (page === 'calculator') refreshQuote();
 }
 
