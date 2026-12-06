@@ -21,6 +21,10 @@ Calculators cover concrete slabs, block walls, rebar weight, tiles, paint, roofi
 
 Open **Calculators → Block wall assembly**, enter the net wall area in m², and set the labor rate per person-day. The 4-inch hollow-block template scales blocks, mortar cement and sand, and laying labor using the illustrative allowances shown in the worksheet. Materials use the current Price book. **Add assembly to project** saves the preview as one BOQ work item with its component rates, quantities, and calculation basis.
 
+## Measure a wall from a PDF
+
+Open **Plan takeoff** and choose a local PDF elevation. Mark both ends of a known dimension, enter its length in metres, and choose **Set scale**. Trace one wall outline and each opening on the same page. Use **Finish trace** to close each outline. **Use in Block wall assembly** transfers the net area rounded to 0.01 m². The saved BOQ records the PDF filename, page, calibration distance, and measured areas. The open PDF and its traces stay in the current session.
+
 ## Import supplier prices
 
 Open **Price book → Import supplier prices** and download the CSV template for the existing materials and units. Fill in the rates you want to update. You can import a UTF-8 CSV or place the same columns on the first worksheet of an Excel (.xlsx) file. Enter rates in Philippine pesos and add a supplier name or quote reference if you want it recorded in the Price book.
@@ -30,6 +34,8 @@ The preview shows the current and imported rate alongside both units. Tantiya sk
 ## Save and compare estimate revisions
 
 From a project, open **Estimate revisions → Save current BOQ** and name the baseline. Make changes in the working BOQ and save a second revision. Pick two saved versions to see the differences in quantities, rates, and the quoted total. Open either saved BOQ to download its dated PDF and Excel exports. Revisions are included in workspace backups.
+
+Open **Client quote PDF** on a saved revision to add the client name, quote number, expiry date, scope, and optional exclusions. Work-item prices include their shares of overhead and markup and add up to the saved revision total. Quote details stay with that revision and are included in workspace backups.
 
 ## Keep your work
 
@@ -55,4 +61,4 @@ The first command installs the pinned build dependencies over the network. The b
 - `src/storage.js` handles browser-local storage and JSON backups. `src/exports.js` generates PDF and Excel files.
 - The [design guide](DESIGN.md) records the interface and logo decisions. The [workflow](.github/workflows/checks.yml) tests the calculation engine and builds the standalone app.
 
-The browser build uses Manrope, pdfmake with bundled Roboto, and ExcelJS. The built HTML includes their notices. The ExcelJS dependency tree has npm audit findings for Node-side archive tooling and UUID versions. The app uses ExcelJS's browser bundle to read supplier workbooks and write BOQ workbooks. Workspace backups use JSON.
+The browser build uses Manrope, pdfmake with bundled Roboto, ExcelJS, PDF.js, and polygon-clipping. The built HTML includes their notices. The ExcelJS dependency tree has npm audit findings for Node-side archive tooling and UUID versions. The app uses ExcelJS's browser bundle to read supplier workbooks and write BOQ workbooks. Workspace backups use JSON.

@@ -1,4 +1,5 @@
 import { costTypes } from './costing.js';
+import { validQuoteDetails } from './client-quote.js';
 import { cents, starterPrices, uid } from './estimate.js';
 
 // The persisted key and file format predate the shorter brand name.
@@ -23,7 +24,8 @@ const validEstimate = estimate => estimate && isText(estimate.name, 120) &&
   Array.isArray(estimate.sections) && estimate.sections.every(validSection) &&
   new Set(estimate.sections.map(section => section.id)).size === estimate.sections.length;
 const validRevision = revision => revision && isId(revision.id) && isText(revision.name, 60) &&
-  isText(revision.note, 240, 0) && isDate(revision.date) && validEstimate(revision.estimate) && revision.estimate.sections.length > 0;
+  isText(revision.note, 240, 0) && isDate(revision.date) && validEstimate(revision.estimate) && revision.estimate.sections.length > 0 &&
+  (revision.clientQuote === undefined || validQuoteDetails(revision.clientQuote));
 const validProject = project => validEstimate(project) && isId(project.id) && isDate(project.date) &&
   (project.revisions === undefined || (Array.isArray(project.revisions) && project.revisions.every(validRevision) &&
     new Set(project.revisions.map(revision => revision.id)).size === project.revisions.length));

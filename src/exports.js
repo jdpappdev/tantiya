@@ -5,14 +5,16 @@ import fonts from 'pdfmake/build/vfs_fonts.js';
 import { cents, number, php } from './estimate.js';
 import { wordmarkForPdf } from './brand.js';
 import { revisionLabel } from './revisions.js';
+import { clientQuotePricing } from './client-quote.js';
 
 pdfMake.addVirtualFileSystem(fonts);
 const xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const headings = ['Work item', 'Description', 'Qty', 'Unit', 'Unit rate (PHP)', 'Amount (PHP)', 'Rate source'];
 const linesOf = project => project.sections.flatMap(section => section.lines.map(line => ({ ...line, section: section.name })));
 
+const slug = (value, length) => value.replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, length);
+
 function baseName(project, revision) {
-  const slug = (value, length) => value.replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, length);
   const version = revision ? '-v' + revision.number + '-' + (slug(revision.name, 40) || 'revision') : '';
   return (slug(project.name, 70) || 'project') + '-BOQ' + version;
 }
@@ -115,7 +117,7 @@ export async function exportPdf(project, revision) {
     { text: label, colSpan: 5, bold: true }, {}, {}, {}, {},
     { text: php(amount / 100).slice(1), bold: true, alignment: 'right' },
   ]);
-  const doc = pdfMake.createPdf({
+  const blob = await pdfBlob({
     info: { title: project.name + ' — Bill of quantities' + (revision ? ' — ' + revisionLabel(revision, revision.number) : ''), author: 'Tantiya' },
     pageSize: 'A4', pageMargins: [36, 35, 36, 42],
     defaultStyle: { fontSize: 9, color: '#182842' },
@@ -145,7 +147,66 @@ export async function exportPdf(project, revision) {
       })),
     ],
   });
-  const blob = await new Promise((resolve, reject) => {
+  download(blob, baseName(project, revision) + '.pdf', 'application/pdf');
+}
+
+export async function createClientQuotePdf(revision, details) {
+  const { estimate } = revision;
+  const wordmark = await wordmarkForPdf();
+  const { lines, total } = clientQuotePricing(estimate);
+  const title = revisionLabel(revision, revision.number);
+  const validUntil = new Intl.DateTimeFormat('en-PH', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(details.validUntil));
+  const navy = '#011642';
+  const muted = '#465875';
+  const heading = (text, alignment = 'left') => ({ text, alignment, bold: true, color: '#ffffff' });
+  const amount = (cents, bold = false) => ({ text: php(cents / 100).slice(1), alignment: 'right', bold });
+  const field = (label, value) => ({
+    margin: [0, 0, 0, 9],
+    stack: [{ text: label, fontSize: 9, color: muted, bold: true, margin: [0, 0, 0, 3] }, { text: value }],
+  });
+  const copy = (label, text) => [
+    { text: label, fontSize: 13, bold: true, color: navy, margin: [0, 15, 0, 5] },
+    { text, lineHeight: 1.25 },
+  ];
+  const body = [
+    [heading('Work item'), heading('Amount (PHP)', 'right')],
+    ...lines.map(line => [line.name, amount(line.amount)]),
+    [{ text: 'Total quote (PHP)', bold: true }, amount(total, true)],
+  ];
+  const blob = await pdfBlob({
+    info: { title: 'Quote ' + details.quoteNumber + ' — ' + estimate.name, author: 'Tantiya' },
+    pageSize: 'A4', pageMargins: [40, 38, 40, 45],
+    defaultStyle: { fontSize: 11, color: '#182842' },
+    footer: (page, pages) => ({ text: 'TANTIYA   /   ' + page + ' of ' + pages, color: muted, alignment: 'right', margin: [40, 12, 40, 0], fontSize: 8 }),
+    content: [
+      { image: wordmark, width: 124 },
+      { text: 'Quotation', fontSize: 32, bold: true, color: navy, margin: [0, 14, 0, 3] },
+      { text: estimate.name, fontSize: 17, bold: true },
+      { text: [estimate.location, title].filter(Boolean).join(' · '), color: muted, margin: [0, 4, 0, 19] },
+      { columns: [
+        { width: '*', stack: [field('Client', details.clientName)] },
+        { width: '*', stack: [field('Quote number', details.quoteNumber), field('Valid until', validUntil)] },
+      ], columnGap: 18, margin: [0, 0, 0, 10] },
+      {
+        table: { headerRows: 1, dontBreakRows: true, widths: ['*', 116], body },
+        layout: {
+          fillColor: row => row === 0 ? navy : row === body.length - 1 ? '#fff0cf' : row % 2 ? '#f0f4f9' : '#ffffff',
+          hLineWidth: () => 0, vLineWidth: () => 0,
+          paddingLeft: () => 10, paddingRight: () => 10, paddingTop: () => 7, paddingBottom: () => 7,
+        },
+      },
+      ...copy('Scope of work', details.scope),
+      ...(details.exclusions ? copy('Exclusions', details.exclusions) : []),
+    ],
+  });
+  const filename = (slug(estimate.name, 65) || 'project') + '-Quote-v' + revision.number + '-' +
+    (slug(details.quoteNumber, 50) || 'quote') + '.pdf';
+  return { blob, filename };
+}
+
+function pdfBlob(definition) {
+  const doc = pdfMake.createPdf(definition);
+  return new Promise((resolve, reject) => {
     const stream = doc.getStream();
     const chunks = [];
     stream.on('data', chunk => chunks.push(chunk));
@@ -153,5 +214,4 @@ export async function exportPdf(project, revision) {
     stream.on('end', () => resolve(new Blob(chunks, { type: 'application/pdf' })));
     stream.end();
   });
-  download(blob, baseName(project, revision) + '.pdf', 'application/pdf');
 }

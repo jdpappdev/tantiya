@@ -1,13 +1,16 @@
 import { costType, costTypes, projectCosting } from './costing.js';
 import { assemblies, assemblyAllowance, calculators, takeoffTools, calculate, cents, date, number, php, priceFor, starterPrices, starterSource, total, uid } from './estimate.js';
 import { load, save, readBackup, mergeBackup } from './storage.js';
-import { download, exportExcel, exportPdf } from './exports.js';
+import { createClientQuotePdf, download, exportExcel, exportPdf } from './exports.js';
+import { quoteLimits, validQuoteDetails } from './client-quote.js';
 import { analyzeSupplierRows, readSupplierFile, supplierHeaders } from './supplier-import.js';
 import { compareRevisions, createRevision, revisionLabel } from './revisions.js';
+import { createPlanTakeoff } from './plan-takeoff.js';
 import { drawSketch } from './sketch.js';
 import logo from './logo.svg';
 import { wordmarkForTheme, wordmarkWidth, wordmarkHeight } from './brand.js';
 import calculatorIcon from './icons/calculator.svg';
+import planIcon from './icons/plan.svg';
 import projectsIcon from './icons/folder-open.svg';
 import pricesIcon from './icons/book-open-text.svg';
 import backupIcon from './icons/archive.svg';
@@ -26,6 +29,7 @@ const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 const pages = {
   calculator: [calculatorIcon, 'Calculators'],
+  plan: [planIcon, 'Plan takeoff'],
   projects: [projectsIcon, 'Projects'],
   prices: [pricesIcon, 'Price book'],
   data: [backupIcon, 'Backup & restore'],
@@ -46,6 +50,8 @@ let revisionView = null;
 let comparisonSelection = null;
 const sampleProjectId = 'eb35484c-6c25-4236-ba2e-272c125aa154';
 let quote;
+let planWorkspace;
+let assemblyMeasurement;
 let messageTimer;
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -92,7 +98,7 @@ function header(title, description, actions = '') {
 }
 
 function render() {
-  const content = { calculator, projects, prices, data }[page]();
+  const content = { calculator, plan, projects, prices, data }[page]();
   app.innerHTML = `<aside class="sidebar"><div class="brand">
     <img class="brand-mark" width="${wordmarkWidth}" height="${wordmarkHeight}" alt="Tantiya">
     </div><nav aria-label="Workspace"><span class="nav-title">WORKSPACE</span>
@@ -107,6 +113,31 @@ function render() {
     <main id="workspace">${storageError ? `<p class="notice" role="alert">${escape(storageError)}</p>` : ''}${content}</main></div>`;
   app.querySelector('.brand-mark').src = wordmarkForTheme(isDark());
   if (page === 'calculator') refreshQuote();
+  if (page === 'plan') {
+    const areaField = assemblies.blockWall.fields.find(field => field.key === 'area');
+    planWorkspace ??= createPlanTakeoff(usePlanArea, areaField);
+    app.querySelector('#plan-view').replaceWith(planWorkspace);
+  }
+}
+
+function plan() {
+  return header('Plan takeoff', 'Calibrate a PDF wall elevation, trace the wall and openings, then use the net area in an estimate.') +
+    '<div id="plan-view"></div>';
+}
+
+function usePlanArea(measurement) {
+  assemblyMeasurement = measurement;
+  tool = 'blockWall';
+  drafts[tool].area = measurement.area;
+  go('calculator');
+  document.querySelector('#measure-title').scrollIntoView({ block: 'nearest' });
+  announce('Measured area added to Block wall assembly.');
+}
+
+function planBasis(measurement) {
+  const area = value => number(value, 2) + ' m²';
+  const name = measurement.filename.slice(0, 160);
+  return `PDF ${name}, page ${measurement.page} · Gross wall ${area(measurement.gross)} · Openings ${measurement.openings} totaling ${area(measurement.deductions)} · Measured net ${area(measurement.net)} · Scale reference ${number(measurement.reference, 4)} m`;
 }
 
 function numeric(id, label, value, { key = id, unit = '', min = 0, max = 1e9, step = 'any' } = {}) {
@@ -172,6 +203,11 @@ function refreshQuote() {
     if (!form.matches(':valid')) throw new Error('Enter values within the allowed ranges to see an estimate.');
     quote = calculate(tool, values, state.prices);
     if (quote.lines.some(line => !validAmount(line))) throw new Error('Use smaller dimensions or divide the takeoff into separate work items.');
+    const source = tool === 'blockWall' && assemblyMeasurement ? planBasis(assemblyMeasurement) : '';
+    if (source) {
+      quote.inputs += ' · ' + source;
+      quote.method += ' Net wall area was traced on a calibrated PDF page and rounded to 0.01 m² for the assembly.';
+    }
     output.innerHTML = `<div class="estimate-total"><span>${assembly ? 'ESTIMATED DIRECT COST' : 'ESTIMATED MATERIAL COST'}</span><strong>${php(total(quote.lines))}</strong>
       <span class="net">${quote.label} <b>${number(quote.value, 4)} ${quote.unit}</b></span></div>
       ${tableRegion(assembly ? 'Assembly takeoff' : 'Material takeoff', `<table><thead><tr>${[assembly ? 'Component' : 'Material', assembly ? 'Quantity' : 'Order qty', 'Amount'].map(column).join('')}</tr></thead>
@@ -179,7 +215,8 @@ function refreshQuote() {
           const rateLabel = line.costType === 'Labor' ? 'Labor allowance' : (line.source.startsWith('Local') ? 'Local rate' : 'Starter rate');
           return `<tr><th scope="row">${escape(line.name)}<small>${php(line.rate)} / ${line.unit} · ${rateLabel}</small></th>
             <td>${number(line.qty, 4)} ${line.unit}</td><td>${php(cents(line) / 100)}</td></tr>`;
-        }).join('')}</tbody></table>`)}`;
+        }).join('')}</tbody></table>`)}
+      ${source ? `<p class="notice plan-basis">${escape(source)}</p>` : ''}`;
     add.disabled = false;
   } catch (error) {
     quote = undefined;
@@ -246,8 +283,9 @@ function savedRevision(project, id) {
 function projectDetail(project, revision) {
   const lines = itemLines(project);
   const costing = projectCosting(project);
-  const actions = revision ? '' : button('Estimate revisions', 'show-revisions') + button('Edit project', 'edit-project') +
-    button('＋ Manual item', 'manual', '', 'primary');
+  const actions = revision ? button('Client quote PDF', 'client-quote', revision.id, 'primary')
+    : button('Estimate revisions', 'show-revisions') + button('Edit project', 'edit-project') +
+      button('＋ Manual item', 'manual', '', 'primary');
   const title = revision ? revisionLabel(revision, revision.number) : project.name;
   const details = revision ? [project.name, project.location, 'Saved ' + revision.date] : [project.location, 'Updated ' + project.updated];
   const back = revision ? button('All revisions', 'show-revisions', '', 'text-button back')
@@ -495,6 +533,51 @@ function saveCurrentRevision() {
     });
 }
 
+function openClientQuote(id) {
+  const project = selectedProject();
+  const revision = savedRevision(project, id);
+  if (!revision) return announce('This saved revision is no longer available.');
+  const saved = revision.clientQuote ?? {};
+  const copyField = (name, label, required) => `<label class="field">${label}
+    <textarea name="${name}" rows="3" maxlength="${quoteLimits[name]}" ${required ? 'required' : ''}>${escape(saved[name])}</textarea></label>`;
+  modal('Client quote PDF',
+    `<div class="notice"><strong>${escape(revisionLabel(revision, revision.number))} · ${php(projectCosting(revision.estimate).quoted)}</strong><br>
+    Quote details are saved with this revision on this device.</div>` +
+    textField('clientName', 'Client name', saved.clientName, quoteLimits.clientName) +
+    `<div class="form-grid quote-fields">
+      ${textField('quoteNumber', 'Quote number', saved.quoteNumber, quoteLimits.quoteNumber)}
+      <label class="field">Valid until<input type="date" name="validUntil" required value="${escape(saved.validUntil)}"></label></div>` +
+    copyField('scope', 'Scope of work', true) + copyField('exclusions', 'Exclusions (optional)', false),
+    'Save details and download PDF', async fields => {
+      const details = Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, value.trim()]));
+      if (!validQuoteDetails(details)) return announce('Enter a client name, quote number, valid date, and scope of work.');
+      const form = dialog.querySelector('form');
+      const submit = form.querySelector('[type=submit]');
+      if (submit.disabled) return;
+      const isCurrent = () => dialog.open && dialog.querySelector('form') === form;
+      submit.disabled = true;
+      submit.textContent = 'Preparing PDF…';
+      try {
+        const { blob, filename } = await createClientQuotePdf(revision, details);
+        if (!isCurrent()) return;
+        if (!change(next => {
+          const stored = next.projects.find(item => item.id === project.id)?.revisions?.find(item => item.id === id);
+          if (!stored) throw new Error('This saved revision is no longer available.');
+          stored.clientQuote = details;
+        })) return;
+        download(blob, filename, 'application/pdf');
+        finish('Client quote PDF downloaded.', 'client-quote', id);
+      } catch (error) {
+        if (isCurrent()) announce('The quote PDF could not be downloaded. ' + error.message);
+      } finally {
+        if (isCurrent()) {
+          submit.disabled = false;
+          submit.textContent = 'Save details and download PDF';
+        }
+      }
+    });
+}
+
 function addQuote() {
   if (!quote) return;
   const value = quote;
@@ -582,6 +665,7 @@ const actions = {
     app.querySelector('[data-action="tool"][aria-pressed="true"]').focus();
   },
   reset: () => {
+    if (tool === 'blockWall') assemblyMeasurement = undefined;
     for (const field of takeoffTools[tool].fields) drafts[tool][field.key] = field.value;
     render();
     app.querySelector('[data-action="reset"]').focus();
@@ -591,6 +675,7 @@ const actions = {
   'show-revisions': () => go('projects', currentProject, 'history'),
   'view-revision': value => go('projects', currentProject, value),
   'save-revision': saveCurrentRevision,
+  'client-quote': openClientQuote,
   'sample-project': openSampleProject,
   'new-project': () => modal('New project', projectFields(), 'Create project', fields => {
     if (!fields.name.trim()) return announce('Enter a project name.');
@@ -678,6 +763,7 @@ document.addEventListener('click', event => {
 
 app.addEventListener('input', event => {
   if (event.target.form?.id !== 'measure-form') return;
+  if (tool === 'blockWall' && event.target.name === 'area') assemblyMeasurement = undefined;
   drafts[tool][event.target.name] = event.target.value;
   refreshQuote();
 });

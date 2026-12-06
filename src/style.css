@@ -35,7 +35,7 @@
 
 * { box-sizing: border-box; }
 body { margin: 0; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { cursor: pointer; color: inherit; }
 button:disabled { cursor: default; opacity: .53; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
@@ -105,11 +105,12 @@ main { padding: 33px clamp(18px, 3.2vw, 52px) 34px; max-width: 1580px; margin-in
 .blueprint span { position: absolute; left: 9px; bottom: 5px; font: .57rem/1.4 var(--mono); letter-spacing: .07em; color: var(--slate); }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 13px; }
 .field { display: grid; gap: 5px; font-weight: 800; font-size: .82rem; min-width: 0; }
-.field input, .field select {
+.field input, .field select, .field textarea {
   width: 100%; min-height: 43px; min-width: 0; border: 1px solid var(--control-edge); border-radius: 5px; background: var(--sheet);
   color: var(--ink); padding: 8px 10px; font-size: 1rem; font-weight: 600;
 }
-.field input:user-invalid { border-color: var(--invalid); }
+.field input:user-invalid, .field textarea:user-invalid { border-color: var(--invalid); }
+.field textarea { resize: vertical; font-weight: 500; }
 .input-wrap { display: block; position: relative; }
 .input-wrap input { padding-right: 56px; font-family: var(--mono); appearance: textfield; }
 .input-wrap input::-webkit-inner-spin-button { appearance: none; }
@@ -253,6 +254,43 @@ dialog:has(.import-preview) { width: min(860px, calc(100% - 24px)); }
 .revision-lines-table tbody td { white-space: normal; }
 .revision-lines-table tbody td small { display: block; color: var(--muted); margin-top: 3px; }
 .revision-lines-table td:last-child { text-align: right; white-space: nowrap; }
+.plan-takeoff { display: grid; gap: 12px; }
+.plan-file, .plan-tools { padding: 15px; }
+.plan-file { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.plan-file-name { color: var(--slate); font-size: .85rem; overflow-wrap: anywhere; }
+.plan-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 355px); align-items: start; gap: 15px; }
+.plan-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 7px; padding: 10px; }
+.plan-toolbar span { color: var(--slate); font-size: .78rem; }
+.plan-toolbar button, .plan-modes button { min-height: 35px; padding: 6px 9px; font-size: .78rem; }
+.plan-modes button[aria-pressed="true"] { background: var(--selection); color: var(--on-navy); border-color: var(--selection-edge); }
+.plan-scroll { max-height: 68vh; min-width: 0; overflow: auto; background: var(--steel-pale); }
+.plan-sheet { position: relative; width: var(--plan-zoom, 100%); isolation: isolate; background: #fff; }
+.plan-sheet:focus-visible { outline-offset: -3px; }
+.plan-image, .plan-image canvas, .plan-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+.plan-sheet[data-drawing] { cursor: crosshair; }
+.plan-sheet[aria-busy="true"] { cursor: wait; }
+.plan-overlay { pointer-events: none; overflow: hidden; }
+.plan-overlay polygon, .plan-overlay polyline { stroke-width: 2.5px; stroke-linejoin: round; fill: none; }
+.plan-overlay .wall-outline { stroke: #9b5600; fill: #f4aa2836; }
+.plan-overlay .opening-outline { stroke: #135b74; fill: #2b9cc35c; }
+.plan-overlay .pending-outline { stroke: #011642; stroke-dasharray: 6 4; }
+.plan-overlay .scale-outline { stroke: #165d79; }
+.plan-overlay circle { fill: #011642; stroke: #fff; stroke-width: 1.3px; }
+.plan-overlay .plan-cursor { fill: #f4aa28; stroke: #011642; stroke-width: 2px; }
+.plan-tools { display: grid; gap: 11px; }
+.plan-tools p, #plan-keyboard { font-size: .82rem; color: var(--muted); }
+.plan-tools .plan-trace-error, .plan-file-error { color: var(--danger); }
+#plan-keyboard { padding: 8px 10px; }
+.plan-calibrate { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.plan-totals { margin: 0; padding: 8px 12px; border-radius: 6px; background: var(--steel-pale); }
+.plan-totals div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; font-size: .87rem; }
+.plan-totals dd { margin: 0; font-variant-numeric: tabular-nums; }
+.plan-totals div:last-child { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; font-weight: 800; }
+.plan-basis { overflow-wrap: anywhere; }
+@media (max-width: 1080px) {
+  .plan-workspace { grid-template-columns: minmax(0, 1fr); }
+  .plan-scroll { max-height: 55vh; }
+}
 @media (max-width: 470px) {
-  .revision-controls { grid-template-columns: minmax(0, 1fr); }
+  .revision-controls, .quote-fields { grid-template-columns: minmax(0, 1fr); }
 }
