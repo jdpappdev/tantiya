@@ -271,8 +271,10 @@ dialog:has(.import-preview) { width: min(860px, calc(100% - 24px)); }
 .plan-sheet[aria-busy="true"] { cursor: wait; }
 .plan-overlay { pointer-events: none; overflow: hidden; }
 .plan-overlay polygon, .plan-overlay polyline { stroke-width: 2.5px; stroke-linejoin: round; fill: none; }
-.plan-overlay .wall-outline { stroke: #9b5600; fill: #f4aa2836; }
-.plan-overlay .opening-outline { stroke: #135b74; fill: #2b9cc35c; }
+.plan-overlay .wall-outline { stroke: #576784; fill: #93a7c22c; }
+.plan-overlay .opening-outline { stroke: #4c6b82; fill: #729caa40; }
+.plan-overlay .wall-outline.active-outline { stroke: #9b5600; fill: #f4aa2836; }
+.plan-overlay .opening-outline.active-outline { stroke: #135b74; fill: #2b9cc35c; }
 .plan-overlay .pending-outline { stroke: #011642; stroke-dasharray: 6 4; }
 .plan-overlay .scale-outline { stroke: #165d79; }
 .plan-overlay circle { fill: #011642; stroke: #fff; stroke-width: 1.3px; }
@@ -282,6 +284,17 @@ dialog:has(.import-preview) { width: min(860px, calc(100% - 24px)); }
 .plan-tools .plan-trace-error, .plan-file-error { color: var(--danger); }
 #plan-keyboard { padding: 8px 10px; }
 .plan-calibrate { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.plan-walls h3 { margin: 0 0 6px; font-size: .85rem; }
+.plan-wall-list, .plan-save-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.plan-wall-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 5px; padding: 4px 7px 4px 4px; }
+.plan-wall-row[data-active] { background: var(--amber-pale); border-color: var(--badge-edge); }
+.plan-wall-checkbox { display: grid; place-items: center; cursor: pointer; min-width: 32px; min-height: 32px; }
+.plan-wall-checkbox input { margin: 0; width: 16px; height: 16px; accent-color: var(--slate); }
+.plan-wall-select { text-align: left; overflow-wrap: anywhere; }
+.plan-wall-area, .plan-save-list strong { white-space: nowrap; font-size: .83rem; font-variant-numeric: tabular-nums; }
+.plan-wall-area { text-align: right; }
+.plan-wall-area small { display: block; color: var(--muted); font-size: .7rem; }
+.plan-save-list li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .plan-totals { margin: 0; padding: 8px 12px; border-radius: 6px; background: var(--steel-pale); }
 .plan-totals div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; font-size: .87rem; }
 .plan-totals dd { margin: 0; font-variant-numeric: tabular-nums; }

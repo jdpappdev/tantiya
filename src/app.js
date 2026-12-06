@@ -115,13 +115,13 @@ function render() {
   if (page === 'calculator') refreshQuote();
   if (page === 'plan') {
     const areaField = assemblies.blockWall.fields.find(field => field.key === 'area');
-    planWorkspace ??= createPlanTakeoff(usePlanArea, areaField);
+    planWorkspace ??= createPlanTakeoff({ sendArea: usePlanArea, saveWalls: addPlanWalls, areaRange: areaField });
     app.querySelector('#plan-view').replaceWith(planWorkspace);
   }
 }
 
 function plan() {
-  return header('Plan takeoff', 'Calibrate a PDF wall elevation, trace the wall and openings, then use the net area in an estimate.') +
+  return header('Plan takeoff', 'Calibrate a PDF page, trace walls and their openings, and add the measured areas to a project.') +
     '<div id="plan-view"></div>';
 }
 
@@ -138,6 +138,13 @@ function planBasis(measurement) {
   const area = value => number(value, 2) + ' m²';
   const name = measurement.filename.slice(0, 160);
   return `PDF ${name}, page ${measurement.page} · Gross wall ${area(measurement.gross)} · Openings ${measurement.openings} totaling ${area(measurement.deductions)} · Measured net ${area(measurement.net)} · Scale reference ${number(measurement.reference, 4)} m`;
+}
+
+function addPlanBasis(estimate, measurement) {
+  const source = planBasis(measurement);
+  estimate.inputs += ' · ' + source;
+  estimate.method += ' Net wall area was traced on a calibrated PDF page and rounded to 0.01 m² for the assembly.';
+  return source;
 }
 
 function numeric(id, label, value, { key = id, unit = '', min = 0, max = 1e9, step = 'any' } = {}) {
@@ -203,11 +210,7 @@ function refreshQuote() {
     if (!form.matches(':valid')) throw new Error('Enter values within the allowed ranges to see an estimate.');
     quote = calculate(tool, values, state.prices);
     if (quote.lines.some(line => !validAmount(line))) throw new Error('Use smaller dimensions or divide the takeoff into separate work items.');
-    const source = tool === 'blockWall' && assemblyMeasurement ? planBasis(assemblyMeasurement) : '';
-    if (source) {
-      quote.inputs += ' · ' + source;
-      quote.method += ' Net wall area was traced on a calibrated PDF page and rounded to 0.01 m² for the assembly.';
-    }
+    const source = tool === 'blockWall' && assemblyMeasurement ? addPlanBasis(quote, assemblyMeasurement) : '';
     output.innerHTML = `<div class="estimate-total"><span>${assembly ? 'ESTIMATED DIRECT COST' : 'ESTIMATED MATERIAL COST'}</span><strong>${php(total(quote.lines))}</strong>
       <span class="net">${quote.label} <b>${number(quote.value, 4)} ${quote.unit}</b></span></div>
       ${tableRegion(assembly ? 'Assembly takeoff' : 'Material takeoff', `<table><thead><tr>${[assembly ? 'Component' : 'Material', assembly ? 'Quantity' : 'Order qty', 'Amount'].map(column).join('')}</tr></thead>
@@ -581,21 +584,48 @@ function openClientQuote(id) {
 function addQuote() {
   if (!quote) return;
   const value = quote;
+  const name = tool === 'blockWall' && assemblyMeasurement ? assemblyMeasurement.name : takeoffTools[tool].name;
+  takeoffSaveDialog(assemblies[tool] ? 'Add assembly to project' : 'Add takeoff to project',
+    textField('section', 'Work item name', name), 'Save takeoff', fields => {
+      if (!fields.section.trim()) throw new Error('Enter a work item name.');
+      return [takeoffSection(fields.section.trim(), value)];
+    }, 'Takeoff saved to the project.');
+}
+
+function addPlanWalls(walls) {
+  const rateField = assemblies.blockWall.fields.find(field => field.key === 'laborRate');
+  const previousRate = Number(drafts.blockWall.laborRate);
+  const rate = drafts.blockWall.laborRate === '' || !Number.isFinite(previousRate) ? rateField.value
+    : Math.min(rateField.max, Math.max(rateField.min, Number(previousRate.toFixed(2))));
+  const selected = `<ul class="plan-save-list">${walls.map(wall =>
+    `<li><span>${escape(wall.name)}</span><strong>${number(wall.area, 2)} m²</strong></li>`).join('')}</ul>`;
+  takeoffSaveDialog('Add walls to project',
+    '<p>Each wall becomes a separate BOQ work item priced with the Block wall assembly.</p>' +
+    selected + numeric('plan-labor-rate', rateField.label, rate, rateField),
+    'Save walls', (fields, prices) => walls.map(wall => {
+      const estimate = calculate('blockWall', { area: wall.area, laborRate: Number(fields.laborRate) }, prices);
+      if (estimate.lines.some(line => !validAmount(line))) throw new Error('Reduce the estimate amount for ' + wall.name + ' before saving.');
+      addPlanBasis(estimate, wall);
+      return takeoffSection(wall.name, estimate);
+    }), walls.length + (walls.length === 1 ? ' wall saved to the project.' : ' walls saved as separate BOQ items.'));
+}
+
+function takeoffSaveDialog(title, body, submitLabel, createSections, savedMessage) {
   const choices = state.projects.map(project => `<option value="${project.id}">${escape(project.name)}</option>`).join('');
-  modal(assemblies[tool] ? 'Add assembly to project' : 'Add takeoff to project', textField('section', 'Work item name', takeoffTools[tool].name) +
+  modal(title, body +
     (choices ? `<label class="field">Save to<select name="project"><option value="">New project</option>${choices}</select></label>` : '') +
-    `<div id="new-project-fields">${projectFields()}</div>`, 'Save takeoff', fields => {
-      const section = takeoffSection(fields.section.trim(), value);
+    `<div id="new-project-fields">${projectFields()}</div>`, submitLabel, fields => {
       if (!fields.project && !fields.name.trim()) return announce('Enter a project name.');
-      if (!section.name) return announce('Enter a work item name.');
-      let id = fields.project;
-      const saved = id ? saveProject(id, project => project.sections.push(section)) : change(next => {
-        const project = newProject(fields);
+      let id;
+      const saved = change(next => {
+        const project = fields.project ? next.projects.find(item => item.id === fields.project) : newProject(fields);
+        if (!project) throw new Error('This project is no longer in the workspace.');
+        project.sections.push(...createSections(fields, next.prices));
+        project.updated = date();
+        if (!fields.project) next.projects.push(project);
         id = project.id;
-        project.sections.push(section);
-        next.projects.push(project);
       });
-      if (saved) { dialog.close(); go('projects', id); announce('Takeoff saved to the project.'); }
+      if (saved) { dialog.close(); go('projects', id); announce(savedMessage); }
     });
   dialog.querySelector('[name=project]')?.addEventListener('change', event => {
     const group = dialog.querySelector('#new-project-fields');

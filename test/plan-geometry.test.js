@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { measuredAreas, pointDistance, validateOpening, validateTrace } from '../src/plan-geometry.js';
+import { measuredAreas, measureWalls, pointDistance, validateOpening, validateTrace } from '../src/plan-geometry.js';
 
 const trace = points => points.map(([x, y]) => ({ x, y }));
 const rectangle = (left, top, right, bottom) => trace([[left, top], [right, top], [right, bottom], [left, bottom]]);
@@ -21,4 +21,20 @@ test('traces reject self-crossing outlines and openings that cross a concave wal
   assert.throws(() => validateOpening(wall, [], rectangle(10, 35, 60, 60)), /inside/);
   assert.throws(() => validateTrace(trace([[0, 0], [30, 40], [30, 0], [0, 30]])), /cross itself/);
   assert.throws(() => validateTrace(trace([[1, 1], [2, 2], [3, 3]])), /measurable area/);
+});
+
+test('walls on the same page share a scale and keep separate opening deductions', () => {
+  const walls = [
+    { name: 'West wall', outline: rectangle(0, 0, 300, 200), openings: [rectangle(100, 100, 200, 200)], included: true },
+    { name: 'East wall', outline: rectangle(400, 0, 650, 150), openings: [rectangle(500, 50, 575, 150)], included: false },
+  ];
+  for (const wall of walls) validateOpening(wall.outline, [], wall.openings[0]);
+  assert.throws(() => validateOpening(walls[0].outline, [], walls[1].openings[0]), /inside/);
+  const summary = measureWalls(walls, 0.02);
+  assert.deepEqual(summary.rows.map(({ wall, gross, deductions, area }) => [wall.name, gross, deductions, area]),
+    [['West wall', 24, 4, 20], ['East wall', 15, 3, 12]]);
+  assert.deepEqual([summary.gross, summary.deductions, summary.net], [39, 7, 32]);
+  assert.equal(summary.selectedArea, 20);
+  walls[1].included = true;
+  assert.equal(measureWalls(walls, 0.02).selectedArea, 32);
 });

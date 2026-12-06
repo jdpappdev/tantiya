@@ -21,9 +21,11 @@ Calculators cover concrete slabs, block walls, rebar weight, tiles, paint, roofi
 
 Open **Calculators → Block wall assembly**, enter the net wall area in m², and set the labor rate per person-day. The 4-inch hollow-block template scales blocks, mortar cement and sand, and laying labor using the illustrative allowances shown in the worksheet. Materials use the current Price book. **Add assembly to project** saves the preview as one BOQ work item with its component rates, quantities, and calculation basis.
 
-## Measure a wall from a PDF
+## Measure walls from a PDF
 
-Open **Plan takeoff** and choose a local PDF elevation. Mark both ends of a known dimension, enter its length in metres, and choose **Set scale**. Trace one wall outline and each opening on the same page. Use **Finish trace** to close each outline. **Use in Block wall assembly** transfers the net area rounded to 0.01 m². The saved BOQ records the PDF filename, page, calibration distance, and measured areas. The open PDF and its traces stay in the current session.
+Open **Plan takeoff** and choose a local PDF elevation. Mark both ends of a known dimension, enter its length in metres, and choose **Set scale**. Trace and name each wall on that page. Select a wall by name before tracing its openings, and use **Finish trace** to close each outline.
+
+Select the walls you want and choose **Add selected walls to project**. Each becomes a separate BOQ item priced with the Block wall assembly. **Use in Block wall assembly** opens the active wall for an individual estimate. Wall areas are rounded to 0.01 m², and the saved BOQ records the PDF filename, page, calibration distance, and measured areas. The open PDF and its traces stay in the current session.
 
 ## Import supplier prices
 

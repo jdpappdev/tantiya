@@ -1,14 +1,17 @@
 import { number } from './estimate.js';
-import { measuredAreas, pointDistance, validateOpening, validateTrace } from './plan-geometry.js';
+import { measureWalls, pointDistance, validateOpening, validateTrace } from './plan-geometry.js';
 import { openPlanPdf } from './plan-pdf.js';
 
 const control = (label, action, style = 'secondary') => `<button type="button" class="${style}" data-plan="${action}">${label}</button>`;
 const modeHelp = {
   scale: 'Mark both ends of a known dimension, then enter its length in metres.',
   wall: 'Mark the wall corners in order, then finish the outline.',
-  opening: 'Mark the corners of one opening in order, then finish the outline.',
+  opening: 'Mark the corners of an opening for',
 };
-const newMeasurement = () => ({ calibration: null, wall: [], openings: [], points: [], mode: 'scale', known: '', cursor: null });
+const newMeasurement = () => ({
+  calibration: null, walls: [], activeWall: null, nextWall: 1,
+  points: [], mode: 'scale', known: '', cursor: null, draftName: '',
+});
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 async function drawPdfPage(pdf, pageNumber) {
@@ -24,7 +27,7 @@ async function drawPdfPage(pdf, pageNumber) {
   return { canvas, width: size.width, height: size.height };
 }
 
-export function createPlanTakeoff(sendArea, areaRange) {
+export function createPlanTakeoff({ sendArea, saveWalls, areaRange }) {
   const root = document.createElement('div');
   root.className = 'plan-takeoff';
   root.innerHTML = `
@@ -57,19 +60,26 @@ export function createPlanTakeoff(sendArea, areaRange) {
           <label class="field">Known distance (m)<input type="number" min="0.001" max="100000" step="any" required></label>
           <button type="submit" class="primary">Set scale</button>
         </form>
+        <label class="field plan-name">Wall name<input type="text" name="wall-name" maxlength="120" required></label>
         <div class="actions plan-drawing-actions">
           ${control('Undo point', 'undo')}${control('Finish trace', 'finish', 'primary')}${control('Cancel drawing', 'cancel')}
         </div>
         <p class="notice plan-trace-error" role="alert" hidden></p>
         <p class="plan-scale-note"></p>
+        <section class="plan-walls" aria-labelledby="plan-wall-list-title" hidden>
+          <h3 id="plan-wall-list-title">Walls on this page</h3>
+          <ul class="plan-wall-list"></ul>
+        </section>
+        <div class="actions plan-wall-actions">${control('Remove last opening', 'remove-opening', 'text-button')}${control('Remove active wall', 'remove-wall', 'text-button')}</div>
         <dl class="plan-totals">
-          <div><dt>Gross wall</dt><dd data-total="gross">—</dd></div>
+          <div><dt>Gross wall area</dt><dd data-total="gross">—</dd></div>
           <div><dt>Openings</dt><dd data-total="deductions">—</dd></div>
-          <div><dt>Net area</dt><dd data-total="net">—</dd></div>
+          <div><dt>Page net area</dt><dd data-total="net">—</dd></div>
         </dl>
-        <div class="actions">${control('Remove last opening', 'remove-opening', 'text-button')}${control('Clear traces', 'clear', 'text-button')}</div>
-        <p class="plan-transfer-note">The assembly uses the net area rounded to 0.01 m².</p>
-        ${control('Use in Block wall assembly', 'send', 'primary')}
+        <p class="plan-selection" role="status"></p>
+        <p class="plan-transfer-note">Wall areas round to 0.01 m² for the estimate.</p>
+        ${control('Add selected walls to project', 'save-walls', 'primary')}
+        ${control('Use in Block wall assembly', 'send')}
       </section>
     </div>`;
 
@@ -80,6 +90,8 @@ export function createPlanTakeoff(sendArea, areaRange) {
   const overlay = select('.plan-overlay');
   const calibrate = select('.plan-calibrate');
   const knownInput = calibrate.querySelector('input');
+  const wallName = select('[name="wall-name"]');
+  const wallList = select('.plan-wall-list');
   const action = key => select(`[data-plan="${key}"]`);
   const measurements = new Map();
   let session;
@@ -89,6 +101,7 @@ export function createPlanTakeoff(sendArea, areaRange) {
   let zoom = 1;
   let busy = false;
   let drawing;
+  let summary;
 
   function error(message = '', target = 'trace') {
     for (const location of ['file', 'trace']) {
@@ -98,8 +111,38 @@ export function createPlanTakeoff(sendArea, areaRange) {
     }
   }
 
-  function areas() {
-    return drawing.wall.length ? measuredAreas(drawing.wall, drawing.openings, drawing.calibration.factor) : null;
+  function fits(row) {
+    return row && row.area >= areaRange.min && row.area <= areaRange.max;
+  }
+
+  function transfer(row) {
+    const { wall, ...dimensions } = row;
+    return { ...dimensions, name: wall.name, filename, page: pageNumber,
+      reference: drawing.calibration.known, openings: wall.openings.length };
+  }
+
+  function renderWalls({ rows }) {
+    if (wallList.children.length !== rows.length) {
+      wallList.innerHTML = rows.map((_, index) => `<li class="plan-wall-row">
+        <label class="plan-wall-checkbox"><input type="checkbox" value="${index}" data-include-wall><span class="sr-only"></span></label>
+        <button type="button" value="${index}" class="text-button plan-wall-select" data-plan="select-wall"></button>
+        <span class="plan-wall-area"><span></span><small></small></span></li>`).join('');
+    }
+    rows.forEach(({ wall, area }, index) => {
+      const item = wallList.children[index];
+      item.toggleAttribute('data-active', wall === drawing.activeWall);
+      const checkbox = item.querySelector('input');
+      checkbox.checked = wall.included;
+      checkbox.disabled = busy;
+      item.querySelector('.sr-only').textContent = 'Include ' + wall.name;
+      const selectWall = item.querySelector('button');
+      selectWall.textContent = wall.name;
+      selectWall.disabled = busy || Boolean(drawing.mode);
+      selectWall.setAttribute('aria-pressed', String(wall === drawing.activeWall));
+      item.querySelector('.plan-wall-area span').textContent = number(area, 2) + ' m²';
+      const count = wall.openings.length;
+      item.querySelector('.plan-wall-area small').textContent = count + (count === 1 ? ' opening' : ' openings');
+    });
   }
 
   function refresh() {
@@ -107,7 +150,9 @@ export function createPlanTakeoff(sendArea, areaRange) {
     action('choose-file').disabled = busy;
     select('.plan-workspace').hidden = !view;
     if (!view) return;
-    const { mode, calibration, points, wall, openings } = drawing;
+    const { mode, calibration, points, walls, activeWall, draftName } = drawing;
+    summary = measureWalls(walls, calibration?.factor);
+    const active = summary.rows.find(row => row.wall === activeWall);
     select('.plan-page-number').textContent = 'Page ' + pageNumber + ' of ' + session.pdf.numPages;
     select('.plan-zoom').textContent = Math.round(zoom * 100) + '%';
     stage.style.setProperty('--plan-zoom', zoom * 100 + '%');
@@ -117,37 +162,46 @@ export function createPlanTakeoff(sendArea, areaRange) {
     action('next').disabled = busy || pageNumber === session.pdf.numPages;
     action('zoom-out').disabled = busy || zoom <= 0.75;
     action('zoom-in').disabled = busy || zoom >= 3;
-    action('scale').disabled = busy;
-    action('wall').disabled = busy || !calibration || wall.length > 0;
-    action('opening').disabled = busy || !wall.length;
+    action('scale').disabled = busy || (Boolean(mode) && mode !== 'scale');
+    action('wall').disabled = busy || !calibration || Boolean(mode);
+    action('opening').disabled = busy || !activeWall || Boolean(mode);
     for (const key of Object.keys(modeHelp)) action(key).setAttribute('aria-pressed', String(mode === key));
     select('.plan-drawing-actions').hidden = !mode;
     action('undo').disabled = busy || !points.length;
     action('finish').hidden = mode !== 'wall' && mode !== 'opening';
-    action('finish').disabled = busy || points.length < 3;
+    action('finish').disabled = busy || points.length < 3 || (mode === 'wall' && !draftName.trim());
     action('cancel').hidden = !mode;
     action('cancel').disabled = busy;
-    action('remove-opening').hidden = !openings.length;
+    action('remove-opening').hidden = !activeWall?.openings.length;
     action('remove-opening').disabled = busy || Boolean(mode);
-    action('clear').hidden = !wall.length;
-    action('clear').disabled = busy || Boolean(mode);
+    action('remove-wall').disabled = busy || Boolean(mode);
+    select('.plan-wall-actions').hidden = !activeWall || Boolean(mode);
     calibrate.hidden = mode !== 'scale';
     knownInput.disabled = busy;
     calibrate.querySelector('button').disabled = busy || points.length !== 2 || !knownInput.validity.valid;
-    const guidance = mode ? modeHelp[mode] + (points.length ? ' ' + points.length + ' marked.' : '')
-      : wall.length ? 'Trace any additional openings or send the measured area to the assembly.'
-        : calibration ? 'Trace the wall to measure its gross area.' : 'Calibrate this page to begin.';
+    const instructions = mode === 'opening' ? modeHelp.opening + ' ' + activeWall.name + ', then finish the outline.' : modeHelp[mode];
+    const guidance = mode ? instructions + (points.length ? ' ' + points.length + ' marked.' : '')
+      : activeWall ? 'Trace an opening for ' + activeWall.name + ', or trace another wall.'
+        : calibration ? 'Trace a wall to start measuring this page.' : 'Calibrate this page to begin.';
     select('#plan-help').textContent = busy ? 'Rendering PDF page…' : guidance;
     select('.plan-scale-note').textContent = calibration ? 'Scale set with a ' + number(calibration.known, 4) + ' m reference.' : 'Scale pending for this page.';
-    const dimensions = areas();
-    const net = dimensions && Number(dimensions.net.toFixed(2));
+    const name = mode === 'wall' ? draftName : activeWall?.name;
+    select('.plan-name').hidden = name === undefined;
+    wallName.disabled = busy || mode === 'scale';
+    if (wallName.value !== (name ?? '')) wallName.value = name ?? '';
+    select('.plan-walls').hidden = !walls.length;
+    renderWalls(summary);
     for (const key of ['gross', 'deductions', 'net']) select(`[data-total="${key}"]`).textContent =
-      dimensions ? number(dimensions[key], 2) + ' m²' : '—';
-    const fits = dimensions && net >= areaRange.min && net <= areaRange.max;
-    action('send').disabled = busy || Boolean(mode) || !fits;
-    select('.plan-transfer-note').textContent = dimensions && !fits
+      walls.length ? number(summary[key], 2) + ' m²' : '—';
+    const selected = summary.selected;
+    const validSelection = selected.every(fits);
+    action('send').disabled = busy || Boolean(mode) || !fits(active);
+    action('save-walls').disabled = busy || Boolean(mode) || !selected.length || !validSelection;
+    select('.plan-selection').textContent = walls.length
+      ? selected.length + ' selected · ' + number(summary.selectedArea, 2) + ' m²' : '';
+    select('.plan-transfer-note').textContent = !validSelection || (active && !fits(active))
       ? `The assembly accepts net areas from ${areaRange.min} to ${number(areaRange.max)} m².`
-      : 'The assembly uses the net area rounded to 0.01 m².';
+      : 'Wall areas round to 0.01 m² for the estimate.';
     paintOverlay();
   }
 
@@ -161,8 +215,13 @@ export function createPlanTakeoff(sendArea, areaRange) {
     const markers = points => points.map(({ x, y }) => `<circle cx="${x}" cy="${y}" r="${Math.max(view.width, view.height) / 185}" vector-effect="non-scaling-stroke"/>`).join('');
     const reference = drawing.calibration?.points ?? [];
     const cursor = drawing.cursor;
-    overlay.innerHTML = outline(drawing.wall, 'wall-outline', true) +
-      drawing.openings.map(points => outline(points, 'opening-outline', true)).join('') +
+    const orderedWalls = drawing.walls.filter(wall => wall !== drawing.activeWall);
+    if (drawing.activeWall) orderedWalls.push(drawing.activeWall);
+    overlay.innerHTML = orderedWalls.map(wall => {
+      const active = wall === drawing.activeWall ? ' active-outline' : '';
+      return outline(wall.outline, 'wall-outline' + active, true) +
+        wall.openings.map(points => outline(points, 'opening-outline' + active, true)).join('');
+    }).join('') +
       outline(reference, 'scale-outline') + markers(reference) +
       outline(drawing.points, 'pending-outline') + markers(drawing.points) +
       (cursor ? `<circle cx="${cursor.x}" cy="${cursor.y}" r="${Math.max(view.width, view.height) / 110}" class="plan-cursor" vector-effect="non-scaling-stroke"/>` : '');
@@ -246,12 +305,18 @@ export function createPlanTakeoff(sendArea, areaRange) {
     try {
       if (drawing.mode === 'wall') {
         validateTrace(drawing.points);
-        drawing.wall = drawing.points;
+        const name = drawing.draftName.trim();
+        if (!name) return error('Enter a wall name.');
+        drawing.activeWall = { name, outline: drawing.points, openings: [], included: true };
+        drawing.walls.push(drawing.activeWall);
+        drawing.nextWall++;
       } else {
-        validateOpening(drawing.wall, drawing.openings, drawing.points);
-        drawing.openings.push(drawing.points);
+        const wall = drawing.activeWall;
+        validateOpening(wall.outline, wall.openings, drawing.points);
+        wall.openings.push(drawing.points);
       }
       setMode(null);
+      action('opening').focus({ preventScroll: true });
     } catch (problem) { error(problem.message); }
   }
 
@@ -261,24 +326,45 @@ export function createPlanTakeoff(sendArea, areaRange) {
     next: () => movePage(1),
     'zoom-out': () => { zoom = Math.max(0.75, zoom - 0.25); refresh(); },
     'zoom-in': () => { zoom = Math.min(3, zoom + 0.25); refresh(); },
-    scale: () => setMode('scale'),
-    wall: () => setMode('wall'),
+    scale: () => { if (drawing.mode !== 'scale') setMode('scale'); else stage.focus({ preventScroll: true }); },
+    wall: () => { drawing.draftName = 'Wall ' + drawing.nextWall; setMode('wall'); },
     opening: () => setMode('opening'),
     undo: () => { drawing.points.pop(); error(); refresh(); },
     finish: finishTrace,
     cancel: () => setMode(null),
-    'remove-opening': () => { drawing.openings.pop(); error(); refresh(); },
-    clear: () => { drawing.wall = []; drawing.openings = []; error(); refresh(); },
-    send: () => {
-      const dimensions = areas();
-      sendArea({ ...dimensions, area: Number(dimensions.net.toFixed(2)), filename, page: pageNumber,
-        reference: drawing.calibration.known, openings: drawing.openings.length });
+    'remove-opening': () => { drawing.activeWall.openings.pop(); error(); refresh(); },
+    'remove-wall': () => {
+      const position = drawing.walls.indexOf(drawing.activeWall);
+      drawing.walls.splice(position, 1);
+      drawing.activeWall = drawing.walls[position] ?? drawing.walls.at(-1) ?? null;
+      error();
+      refresh();
+      action(drawing.activeWall ? 'opening' : 'wall').focus();
     },
+    'select-wall': value => { drawing.activeWall = drawing.walls[Number(value)]; error(); refresh(); },
+    send: () => sendArea(transfer(summary.rows.find(row => row.wall === drawing.activeWall))),
+    'save-walls': () => saveWalls(summary.selected.map(transfer)),
   };
 
   root.addEventListener('click', event => {
     const button = event.target.closest('[data-plan]');
-    if (button && !button.disabled) actions[button.dataset.plan]();
+    if (button && !button.disabled) actions[button.dataset.plan](button.value);
+  });
+  wallList.addEventListener('change', event => {
+    const checkbox = event.target.closest('[data-include-wall]');
+    if (!checkbox) return;
+    drawing.walls[Number(checkbox.value)].included = checkbox.checked;
+    refresh();
+  });
+  wallName.addEventListener('input', () => {
+    if (drawing.mode === 'wall') { drawing.draftName = wallName.value; refresh(); }
+  });
+  wallName.addEventListener('change', () => {
+    if (drawing.mode === 'wall' || !drawing.activeWall || drawing.mode === 'scale') return;
+    const name = wallName.value.trim();
+    if (name) drawing.activeWall.name = name;
+    error(name ? '' : 'Enter a wall name.');
+    refresh();
   });
   fileInput.addEventListener('change', () => loadFile(fileInput.files[0]));
   knownInput.addEventListener('input', () => { drawing.known = knownInput.value; refresh(); });
@@ -290,7 +376,7 @@ export function createPlanTakeoff(sendArea, areaRange) {
     const known = knownInput.valueAsNumber;
     drawing.calibration = { points: drawing.points, known, factor: known / length };
     setMode(null);
-    action(drawing.wall.length ? 'opening' : 'wall').focus();
+    action(drawing.activeWall ? 'opening' : 'wall').focus();
   });
   stage.addEventListener('click', event => {
     if (!drawing?.mode || busy) return;

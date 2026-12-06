@@ -65,3 +65,20 @@ export function measuredAreas(wall, openings, metresPerPoint) {
   const deductions = openings.reduce((sum, outline) => sum + polygonArea(outline), 0) * squareMetres;
   return { gross, deductions, net: Math.max(0, gross - deductions) };
 }
+
+export function measureWalls(walls, metresPerPoint) {
+  const rows = walls.map(wall => {
+    const dimensions = measuredAreas(wall.outline, wall.openings, metresPerPoint);
+    return { wall, ...dimensions, area: Number(dimensions.net.toFixed(2)) };
+  });
+  const totalArea = items => items.reduce((total, row) => total + Math.round(row.area * 100), 0) / 100;
+  const selected = rows.filter(row => row.wall.included);
+  return {
+    rows,
+    gross: rows.reduce((total, row) => total + row.gross, 0),
+    deductions: rows.reduce((total, row) => total + row.deductions, 0),
+    net: totalArea(rows),
+    selected,
+    selectedArea: totalArea(selected),
+  };
+}
