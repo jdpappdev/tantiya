@@ -4,15 +4,20 @@ import pdfMake from 'pdfmake/build/pdfmake.js';
 import fonts from 'pdfmake/build/vfs_fonts.js';
 import { cents, number, php } from './estimate.js';
 import { wordmarkForPdf } from './brand.js';
+import { revisionLabel } from './revisions.js';
 
 pdfMake.addVirtualFileSystem(fonts);
 const xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const headings = ['Work item', 'Description', 'Qty', 'Unit', 'Unit rate (PHP)', 'Amount (PHP)', 'Rate source'];
 const linesOf = project => project.sections.flatMap(section => section.lines.map(line => ({ ...line, section: section.name })));
 
-function baseName(project) {
-  return (project.name.replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'project') + '-BOQ';
+function baseName(project, revision) {
+  const slug = (value, length) => value.replace(/[^\p{L}\p{N}-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, length);
+  const version = revision ? '-v' + revision.number + '-' + (slug(revision.name, 40) || 'revision') : '';
+  return (slug(project.name, 70) || 'project') + '-BOQ' + version;
 }
+
+const savedRevision = revision => revisionLabel(revision, revision.number) + ' · Saved ' + revision.date;
 
 export function download(content, filename, type) {
   const url = URL.createObjectURL(new Blob([content], { type }));
@@ -25,7 +30,7 @@ export function download(content, filename, type) {
   setTimeout(() => URL.revokeObjectURL(url), 15000);
 }
 
-export async function exportExcel(project) {
+export async function exportExcel(project, revision) {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Tantiya';
   const sheet = workbook.addWorksheet('Bill of quantities', { views: [{ state: 'frozen', ySplit: 5 }] });
@@ -39,8 +44,14 @@ export async function exportExcel(project) {
   sheet.getCell('A2').alignment = { wrapText: true, vertical: 'middle' };
   sheet.getRow(2).height = 32;
   sheet.mergeCells('A3:G3');
-  sheet.getCell('A3').value = 'Last updated ' + project.updated + ' · Philippine pesos (PHP)';
+  sheet.getCell('A3').value = (revision ? savedRevision(revision) : 'Last updated ' + project.updated) + ' · Philippine pesos (PHP)';
   sheet.addRow([]);
+  if (revision?.note) {
+    sheet.mergeCells('A4:G4');
+    sheet.getCell('A4').value = revision.note;
+    sheet.getCell('A4').alignment = { wrapText: true, vertical: 'middle' };
+    sheet.getRow(4).height = 32;
+  }
   styleHeading(sheet.addRow([...headings, "Cost type"]));
   const lines = linesOf(project);
   for (const line of lines) {
@@ -79,7 +90,7 @@ export async function exportExcel(project) {
     row.alignment = { wrapText: true, vertical: 'top' };
     row.height = 49;
   }
-  download(await workbook.xlsx.writeBuffer(), baseName(project) + '.xlsx', xlsxType);
+  download(await workbook.xlsx.writeBuffer(), baseName(project, revision) + '.xlsx', xlsxType);
 }
 
 function styleHeading(row) {
@@ -90,7 +101,7 @@ function styleHeading(row) {
   });
 }
 
-export async function exportPdf(project) {
+export async function exportPdf(project, revision) {
   const wordmark = await wordmarkForPdf();
   const lines = linesOf(project);
   const entries = lines.map(line => [
@@ -105,7 +116,7 @@ export async function exportPdf(project) {
     { text: php(amount / 100).slice(1), bold: true, alignment: 'right' },
   ]);
   const doc = pdfMake.createPdf({
-    info: { title: project.name + ' — Bill of quantities', author: 'Tantiya' },
+    info: { title: project.name + ' — Bill of quantities' + (revision ? ' — ' + revisionLabel(revision, revision.number) : ''), author: 'Tantiya' },
     pageSize: 'A4', pageMargins: [36, 35, 36, 42],
     defaultStyle: { fontSize: 9, color: '#182842' },
     footer: (current, pages) => ({ text: 'TANTIYA    /    ' + current + ' of ' + pages, alignment: 'right', margin: [36, 12, 36, 0], fontSize: 8 }),
@@ -113,7 +124,10 @@ export async function exportPdf(project) {
       { image: wordmark, width: 124 },
       { text: 'Bill of quantities', fontSize: 26, bold: true, margin: [0, 8, 0, 4] },
       { text: project.name, fontSize: 15, bold: true },
-      { text: [project.location, 'Updated ' + project.updated, 'PHP'].filter(Boolean).join('  ·  '), margin: [0, 4, 0, 20] },
+      { text: [
+        [project.location, revision ? savedRevision(revision) : 'Updated ' + project.updated, 'PHP'].filter(Boolean).join('  ·  '),
+        ...(revision?.note ? ['\n' + revision.note] : []),
+      ], margin: [0, 4, 0, 20] },
       {
         table: {
           headerRows: 1, dontBreakRows: true, widths: [76, '*', 51, 32, 75, 81],
@@ -139,5 +153,5 @@ export async function exportPdf(project) {
     stream.on('end', () => resolve(new Blob(chunks, { type: 'application/pdf' })));
     stream.end();
   });
-  download(blob, baseName(project) + '.pdf', 'application/pdf');
+  download(blob, baseName(project, revision) + '.pdf', 'application/pdf');
 }

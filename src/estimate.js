@@ -119,11 +119,59 @@ export const calculators = {
   },
 };
 
+export const assemblies = {
+  blockWall: {
+    name: 'Block wall assembly',
+    trade: 'Masonry',
+    desc: 'Estimate a 4-inch hollow-block wall from its area after subtracting openings.',
+    fields: [
+      { ...field('area', 'Net wall area', 'm²', 10, 0.01, 10000), step: 0.01 },
+      { ...field('laborRate', 'Labor rate per person-day', 'PHP', 850, 0, 1e9), step: 0.01 },
+    ],
+    components: [
+      { label: '4-inch hollow blocks', id: 'block4', quantity: 12.5, waste: 5, increment: 1 },
+      { label: 'Mortar cement', id: 'cement', quantity: 0.15, increment: 1, mortar: true },
+      { label: 'Mortar sand', id: 'sand', quantity: 0.02, mortar: true },
+      { label: 'Block laying labor', costType: 'Labor', unit: 'person-day', quantity: 0.25 },
+    ],
+    method: 'Illustrative allowances per m². Scale by net wall area. Allow 5% block waste and round blocks and 40 kg cement bags up to whole units. The estimate covers laying mortar and labor. Add reinforcement, grout fill, and rendering separately.',
+  },
+};
+
+export const takeoffTools = { ...calculators, ...assemblies };
+
+export function assemblyAllowance(component) {
+  const unit = component.id ? starterPrices.find(item => item.id === component.id).unit : component.unit;
+  return number(component.quantity, 4) + ' ' + unit + (component.waste ? ` + ${component.waste}% waste` : '');
+}
+
+function assemblyLines(assembly, { area, laborRate }, prices) {
+  if (!Number.isFinite(area) || area <= 0) throw new Error('Enter a positive net wall area.');
+  if (!Number.isFinite(laborRate) || laborRate < 0) throw new Error('Enter a valid labor rate.');
+
+  return assembly.components.map(component => {
+    const scaled = adjusted(area * component.quantity, component.waste ?? 0);
+    const qty = up(scaled, component.increment ?? 0.0001);
+    if (!component.id) {
+      return { name: component.label, trade: assembly.trade, costType: component.costType, qty,
+        unit: component.unit, rate: laborRate, source: 'Assembly labor allowance' };
+    }
+    const item = priceFor(component.id, prices);
+    return { ...item, name: component.mortar ? 'Mortar · ' + item.name : item.name, qty };
+  });
+}
+
 export function calculate(key, values, prices) {
-  const calc = calculators[key];
-  const [label, value, unit, quantities] = calc.get(values);
-  const lines = quantities.map(([id, qty]) => ({ ...priceFor(id, prices), qty }));
+  const calc = takeoffTools[key];
+  const [label, value, unit, quantities] = calc.components
+    ? ['Net wall area', values.area, 'm²']
+    : calc.get(values);
+  const lines = calc.components ? assemblyLines(calc, values, prices)
+    : quantities.map(([id, qty]) => ({ ...priceFor(id, prices), qty }));
   const inputs = calc.fields.map(f => f.label + ' ' +
     (f.options ? f.options.find(([id]) => id === values[f.key])[1] : String(values[f.key]) + (f.unit ? ' ' + f.unit : ''))).join(' · ');
-  return { label, value, unit, lines, inputs, method: calc.method };
+  const method = calc.components
+    ? 'Per m²: ' + calc.components.map(component => component.label + ' ' + assemblyAllowance(component)).join(' · ') + '. ' + calc.method
+    : calc.method;
+  return { label, value, unit, lines, inputs, method };
 }

@@ -17,6 +17,20 @@ To try a filled-in estimate, open **Projects → Load sample project**. The samp
 
 Calculators cover concrete slabs, block walls, rebar weight, tiles, paint, roofing sheets, wire runs, and pipe runs. Check specified materials, supplier pack sizes, coverage, and site allowances before purchasing.
 
+## Reuse a work assembly
+
+Open **Calculators → Block wall assembly**, enter the net wall area in m², and set the labor rate per person-day. The 4-inch hollow-block template scales blocks, mortar cement and sand, and laying labor using the illustrative allowances shown in the worksheet. Materials use the current Price book. **Add assembly to project** saves the preview as one BOQ work item with its component rates, quantities, and calculation basis.
+
+## Import supplier prices
+
+Open **Price book → Import supplier prices** and download the CSV template for the existing materials and units. Fill in the rates you want to update. You can import a UTF-8 CSV or place the same columns on the first worksheet of an Excel (.xlsx) file. Enter rates in Philippine pesos and add a supplier name or quote reference if you want it recorded in the Price book.
+
+The preview shows the current and imported rate alongside both units. Tantiya skips unit mismatches, unknown materials, duplicate materials, and rows with invalid or missing rates. **Apply** updates the ready rows together. Saved BOQs keep the rates and sources they had when saved. You can import up to 500 rows from a file up to 5 MB.
+
+## Save and compare estimate revisions
+
+From a project, open **Estimate revisions → Save current BOQ** and name the baseline. Make changes in the working BOQ and save a second revision. Pick two saved versions to see the differences in quantities, rates, and the quoted total. Open either saved BOQ to download its dated PDF and Excel exports. Revisions are included in workspace backups.
+
 ## Keep your work
 
 Use the **Dark mode** switch in the top bar to change the app's appearance. The app starts with your system's color setting until you choose a mode. Your choice stays in the current browser.
@@ -41,4 +55,4 @@ The first command installs the pinned build dependencies over the network. The b
 - `src/storage.js` handles browser-local storage and JSON backups. `src/exports.js` generates PDF and Excel files.
 - The [design guide](DESIGN.md) records the interface and logo decisions. The [workflow](.github/workflows/checks.yml) tests the calculation engine and builds the standalone app.
 
-The browser build uses Manrope, pdfmake with bundled Roboto, and ExcelJS. The built HTML includes their notices. The ExcelJS dependency tree has npm audit findings for Node-side archive tooling and UUID versions. The app uses ExcelJS's browser bundle to write workbooks and restores only JSON backups.
+The browser build uses Manrope, pdfmake with bundled Roboto, and ExcelJS. The built HTML includes their notices. The ExcelJS dependency tree has npm audit findings for Node-side archive tooling and UUID versions. The app uses ExcelJS's browser bundle to read supplier workbooks and write BOQ workbooks. Workspace backups use JSON.

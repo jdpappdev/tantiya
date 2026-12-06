@@ -17,11 +17,16 @@ const validSection = section => section && isId(section.id) && isText(section.na
   isText(section.inputs, 1000, 0) && isText(section.method, 1000, 0) &&
   Array.isArray(section.lines) && section.lines.length > 0 && section.lines.every(validLine) &&
   new Set(section.lines.map(line => line.id)).size === section.lines.length;
-const validProject = project => project && isId(project.id) && isText(project.name, 120) &&
-  isText(project.location, 120, 0) && isDate(project.date) && isDate(project.updated) &&
-  [project.overhead, project.markup].every(rate => rate === undefined || (isNumber(rate, 0, 1000) && hasPrecision(rate, 2))) &&
-  Array.isArray(project.sections) && project.sections.every(validSection) &&
-  new Set(project.sections.map(section => section.id)).size === project.sections.length;
+const validEstimate = estimate => estimate && isText(estimate.name, 120) &&
+  isText(estimate.location, 120, 0) && isDate(estimate.updated) &&
+  [estimate.overhead, estimate.markup].every(rate => rate === undefined || (isNumber(rate, 0, 1000) && hasPrecision(rate, 2))) &&
+  Array.isArray(estimate.sections) && estimate.sections.every(validSection) &&
+  new Set(estimate.sections.map(section => section.id)).size === estimate.sections.length;
+const validRevision = revision => revision && isId(revision.id) && isText(revision.name, 60) &&
+  isText(revision.note, 240, 0) && isDate(revision.date) && validEstimate(revision.estimate) && revision.estimate.sections.length > 0;
+const validProject = project => validEstimate(project) && isId(project.id) && isDate(project.date) &&
+  (project.revisions === undefined || (Array.isArray(project.revisions) && project.revisions.every(validRevision) &&
+    new Set(project.revisions.map(revision => revision.id)).size === project.revisions.length));
 
 export function readBackup(json) {
   const backup = JSON.parse(json);

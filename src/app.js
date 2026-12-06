@@ -1,7 +1,9 @@
 import { costType, costTypes, projectCosting } from './costing.js';
-import { calculators, calculate, cents, date, number, php, priceFor, starterPrices, starterSource, total, uid } from './estimate.js';
+import { assemblies, assemblyAllowance, calculators, takeoffTools, calculate, cents, date, number, php, priceFor, starterPrices, starterSource, total, uid } from './estimate.js';
 import { load, save, readBackup, mergeBackup } from './storage.js';
 import { download, exportExcel, exportPdf } from './exports.js';
+import { analyzeSupplierRows, readSupplierFile, supplierHeaders } from './supplier-import.js';
+import { compareRevisions, createRevision, revisionLabel } from './revisions.js';
 import { drawSketch } from './sketch.js';
 import logo from './logo.svg';
 import { wordmarkForTheme, wordmarkWidth, wordmarkHeight } from './brand.js';
@@ -28,7 +30,7 @@ const pages = {
   prices: [pricesIcon, 'Price book'],
   data: [backupIcon, 'Backup & restore'],
 };
-const drafts = Object.fromEntries(Object.entries(calculators).map(([id, calc]) => [
+const drafts = Object.fromEntries(Object.entries(takeoffTools).map(([id, calc]) => [
   id, Object.fromEntries(calc.fields.map(field => [field.key, field.value])),
 ]));
 let state;
@@ -40,6 +42,8 @@ try { state = load(); } catch {
 let page = 'calculator';
 let tool = 'slab';
 let currentProject = null;
+let revisionView = null;
+let comparisonSelection = null;
 const sampleProjectId = 'eb35484c-6c25-4236-ba2e-272c125aa154';
 let quote;
 let messageTimer;
@@ -72,9 +76,11 @@ function change(update) {
   }
 }
 
-function go(next, project = null) {
+function go(next, project = null, revision = null) {
   page = next;
+  if (project !== currentProject) comparisonSelection = null;
   currentProject = project;
+  revisionView = revision;
   render();
   document.querySelector('#workspace h1').focus();
   window.scrollTo(0, 0);
@@ -116,29 +122,37 @@ function fieldHtml(field, value) {
     return `<label class="field" for="${id}"><span>${field.label}</span><select name="${field.key}" id="${id}">
       ${field.options.map(([key, label]) => `<option value="${key}" ${key === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`;
   }
-  return numeric(id, field.label, value, { ...field, step: ['coats', 'count'].includes(field.key) ? 1 : 'any' });
+  return numeric(id, field.label, value, { ...field, step: field.step ?? (['coats', 'count'].includes(field.key) ? 1 : 'any') });
 }
 
 function calculator() {
-  const calc = calculators[tool];
+  const calc = takeoffTools[tool];
+  const assembly = assemblies[tool];
+  const picker = (tools, label) => `<div role="group" aria-label="${label}">${Object.entries(tools).map(([id, item]) =>
+    `<button type="button" data-action="tool" data-value="${id}" aria-pressed="${id === tool}">${item.name}</button>`).join('')}</div>`;
+  const recipe = assembly ? `<section class="assembly-recipe" aria-label="Allowances per square metre">
+    <h3>Allowances per m²</h3><dl>${assembly.components.map(component =>
+      `<div><dt>${component.label}</dt><dd>${assemblyAllowance(component)}</dd></div>`).join('')}</dl>
+    </section>` : '';
   return header('Material calculators', 'Measure the work, price the materials, and build your bill of quantities.') +
-    `<section class="tool-picker" aria-label="Select a calculator">
-      ${Object.entries(calculators).map(([id, item]) =>
-        `<button type="button" data-action="tool" data-value="${id}" aria-pressed="${id === tool}">${item.name}</button>`).join('')}
+    `<section class="tool-picker" aria-label="Select a takeoff tool">
+      ${picker(calculators, 'Material calculators')}
+      ${picker(assemblies, 'Work assemblies')}
     </section>
     <div class="worksheet">
       <section class="panel measure" aria-labelledby="measure-title">
         <div class="panel-heading"><div><p class="eyebrow">${calc.trade}</p><h2 id="measure-title">${calc.name}</h2><p>${calc.desc}</p></div>
-          <span class="tag">Metric</span></div>
-        <div class="blueprint"><canvas width="560" height="245" aria-hidden="true"></canvas><span>QUANTITY SKETCH</span></div>
+          <span class="tag">${assembly ? 'Per m²' : 'Metric'}</span></div>
+        ${assembly ? '' : '<div class="blueprint"><canvas width="560" height="245" aria-hidden="true"></canvas><span>QUANTITY SKETCH</span></div>'}
         <form id="measure-form" aria-labelledby="measure-title"><div class="form-grid">
           ${calc.fields.map(field => fieldHtml(field, drafts[tool][field.key])).join('')}
         </div><div class="measure-actions">${button('Reset inputs', 'reset', '', 'text-button')}</div></form>
+        ${recipe}
       </section>
       <section class="panel result" aria-labelledby="result-title">
-        <div class="panel-heading"><div><p class="eyebrow">MATERIAL TAKEOFF</p><h2 id="result-title">Estimate</h2></div></div>
+        <div class="panel-heading"><div><p class="eyebrow">${assembly ? 'WORK ASSEMBLY' : 'MATERIAL TAKEOFF'}</p><h2 id="result-title">Estimate</h2></div></div>
         <div id="estimate-result"></div><span id="estimate-status" class="sr-only" role="status"></span>
-        ${button('＋ Add to project', 'add', '', 'primary wide')}
+        ${button(assembly ? 'Add assembly to project' : '＋ Add to project', 'add', '', 'primary wide')}
         <p class="rate-link">Review unit rates in the ${button('price book', 'page', 'prices', 'inline-button')}.</p>
       </section>
     </div>
@@ -150,18 +164,22 @@ function refreshQuote() {
   const values = Object.fromEntries(Array.from(form.elements)
     .filter(input => input.name)
     .map(input => [input.name, input.type === 'number' ? input.valueAsNumber : input.value]));
-  drawSketch(document.querySelector('canvas'), calculators[tool].sketch, values, isDark());
+  const assembly = assemblies[tool];
+  if (!assembly) drawSketch(document.querySelector('canvas'), calculators[tool].sketch, values, isDark());
   const output = document.querySelector('#estimate-result');
   const add = document.querySelector('[data-action="add"]');
   try {
     if (!form.matches(':valid')) throw new Error('Enter values within the allowed ranges to see an estimate.');
     quote = calculate(tool, values, state.prices);
     if (quote.lines.some(line => !validAmount(line))) throw new Error('Use smaller dimensions or divide the takeoff into separate work items.');
-    output.innerHTML = `<div class="estimate-total"><span>ESTIMATED MATERIAL COST</span><strong>${php(total(quote.lines))}</strong>
+    output.innerHTML = `<div class="estimate-total"><span>${assembly ? 'ESTIMATED DIRECT COST' : 'ESTIMATED MATERIAL COST'}</span><strong>${php(total(quote.lines))}</strong>
       <span class="net">${quote.label} <b>${number(quote.value, 4)} ${quote.unit}</b></span></div>
-      ${tableRegion('Material takeoff', `<table><thead><tr>${['Material', 'Order qty', 'Amount'].map(column).join('')}</tr></thead>
-        <tbody>${quote.lines.map(line => `<tr><th scope="row">${escape(line.name)}<small>${php(line.rate)} / ${line.unit} · ${line.source.startsWith('Local') ? 'Local rate' : 'Starter rate'}</small></th>
-          <td>${number(line.qty, 4)} ${line.unit}</td><td>${php(cents(line) / 100)}</td></tr>`).join('')}</tbody></table>`)}`;
+      ${tableRegion(assembly ? 'Assembly takeoff' : 'Material takeoff', `<table><thead><tr>${[assembly ? 'Component' : 'Material', assembly ? 'Quantity' : 'Order qty', 'Amount'].map(column).join('')}</tr></thead>
+        <tbody>${quote.lines.map(line => {
+          const rateLabel = line.costType === 'Labor' ? 'Labor allowance' : (line.source.startsWith('Local') ? 'Local rate' : 'Starter rate');
+          return `<tr><th scope="row">${escape(line.name)}<small>${php(line.rate)} / ${line.unit} · ${rateLabel}</small></th>
+            <td>${number(line.qty, 4)} ${line.unit}</td><td>${php(cents(line) / 100)}</td></tr>`;
+        }).join('')}</tbody></table>`)}`;
     add.disabled = false;
   } catch (error) {
     quote = undefined;
@@ -187,14 +205,28 @@ app.addEventListener('change', event => {
     refreshTheme();
     return;
   }
+  if (event.target.id === 'revision-baseline' || event.target.id === 'revision-later') {
+    const baseline = app.querySelector('#revision-baseline').value;
+    const later = app.querySelector('#revision-later').value;
+    comparisonSelection = { baseline, later };
+    const comparison = app.querySelector('#revision-comparison');
+    comparison.innerHTML = revisionComparison(selectedProject(), baseline, later);
+    const difference = comparison.querySelector('.revision-delta')?.textContent;
+    app.querySelector('#revision-comparison-status').textContent = difference ?? comparison.textContent;
+    return;
+  }
   if (event.target.form?.id === 'measure-form' && quote) {
-    document.querySelector('#estimate-status').textContent = 'Estimated materials ' + php(total(quote.lines));
+    document.querySelector('#estimate-status').textContent = (assemblies[tool] ? 'Estimated direct cost ' : 'Estimated materials ') + php(total(quote.lines));
   }
 });
 
 function projects() {
   const project = selectedProject();
-  if (project) return projectDetail(project);
+  if (project) {
+    if (revisionView === 'history') return revisionsPage(project);
+    const revision = revisionView && savedRevision(project, revisionView);
+    return revision ? projectDetail(revision.estimate, revision) : projectDetail(project);
+  }
   const sampleLabel = state.projects.some(item => item.id === sampleProjectId) ? 'Open sample project' : 'Load sample project';
   const actions = button(sampleLabel, 'sample-project') + button('＋ New project', 'new-project', '', 'primary');
   return header('Projects', 'Open a saved estimate or start a new bill of quantities.', actions) +
@@ -206,29 +238,104 @@ function projects() {
       ${button('Open calculators', 'page', 'calculator')}</div>`);
 }
 
-function projectDetail(project) {
+function savedRevision(project, id) {
+  const index = project?.revisions?.findIndex(revision => revision.id === id) ?? -1;
+  return index < 0 ? null : { ...project.revisions[index], number: index + 1 };
+}
+
+function projectDetail(project, revision) {
   const lines = itemLines(project);
-  const actions = button('Edit project', 'edit-project') + button('＋ Manual item', 'manual', '', 'primary');
-  return button('All projects', 'page', 'projects', 'text-button back') +
-    header(project.name, [project.location, 'Updated ' + project.updated].filter(Boolean).map(escape).join(' · '), actions) +
-    `<div class="project-summary"><div><span>QUOTED TOTAL</span><strong>${php(projectCosting(project).quoted)}</strong></div>
-      ${lines.length ? `<div class="actions">${button('Download PDF', 'pdf')}${button('Download Excel', 'xlsx')}</div>` : ''}</div>` +
-    `<section class="panel boq-section"><div class="panel-heading"><h2>Project costing</h2>${button("Edit overhead and markup", "cost-settings")}</div><dl class="cost-breakdown">${projectCosting(project).rows.map(([label, amount]) => `<div><dt>${label}</dt><dd>${php(amount / 100)}</dd></div>`).join("")}</dl></section>` +
+  const costing = projectCosting(project);
+  const actions = revision ? '' : button('Estimate revisions', 'show-revisions') + button('Edit project', 'edit-project') +
+    button('＋ Manual item', 'manual', '', 'primary');
+  const title = revision ? revisionLabel(revision, revision.number) : project.name;
+  const details = revision ? [project.name, project.location, 'Saved ' + revision.date] : [project.location, 'Updated ' + project.updated];
+  const back = revision ? button('All revisions', 'show-revisions', '', 'text-button back')
+    : button('All projects', 'page', 'projects', 'text-button back');
+  return back + header(title, details.filter(Boolean).map(escape).join(' · '), actions) +
+    (revision?.note ? `<p class="notice revision-note">${escape(revision.note)}</p>` : '') +
+    `<div class="project-summary"><div><span>QUOTED TOTAL</span><strong>${php(costing.quoted)}</strong></div>
+      ${lines.length ? revisionDownloads(revision?.id) : ''}</div>` +
+    `<section class="panel boq-section"><div class="panel-heading"><h2>Project costing</h2>${revision ? '' : button('Edit overhead and markup', 'cost-settings')}</div>
+      <dl class="cost-breakdown">${costing.rows.map(([label, amount]) => `<div><dt>${label}</dt><dd>${php(amount / 100)}</dd></div>`).join('')}</dl></section>` +
     (lines.length ? project.sections.map((section, index) => `<section class="panel boq-section">
       <div class="panel-heading"><div><p class="eyebrow">WORK ITEM ${String(index + 1).padStart(2, '0')}</p><h2>${escape(section.name)}</h2>
-      ${section.inputs ? `<p>${escape(section.inputs)}</p>` : ''}</div>${button('Remove item', 'remove', section.id, 'text-button')}</div>
-      ${tableRegion('BOQ material lines', `<table class="boq"><thead><tr>${['Description', 'Quantity', 'Unit rate', 'Amount', 'Action'].map(column).join('')}</tr></thead>
+      ${section.inputs ? `<p>${escape(section.inputs)}</p>` : ''}</div>${revision ? '' : button('Remove item', 'remove', section.id, 'text-button')}</div>
+      ${tableRegion('BOQ lines', `<table class="boq"><thead><tr>${['Description', 'Quantity', 'Unit rate', 'Amount'].map(column).join('')}${revision ? '' : column('Action')}</tr></thead>
       <tbody>${section.lines.map(line => `<tr><th scope="row">${escape(line.name)}<small>${costType(line)} · ${escape(line.source)}</small></th>
         <td>${number(line.qty, 4)} ${escape(line.unit)}</td><td>${php(line.rate)}</td><td>${php(cents(line) / 100)}</td>
-        <td>${button('<span>Edit<span class="sr-only"> ' + escape(line.name) + '</span></span>', 'edit-line', section.id + '/' + line.id, 'text-button')}</td></tr>`).join('')}</tbody></table>`)}
+        ${revision ? '' : `<td>${button('<span>Edit<span class="sr-only"> ' + escape(line.name) + '</span></span>', 'edit-line', section.id + '/' + line.id, 'text-button')}</td>`}</tr>`).join('')}</tbody></table>`)}
       ${section.method ? `<p class="basis">${escape(section.method)}</p>` : ''}</section>`).join('') :
     `<div class="panel empty"><h2>Your bill of quantities is empty</h2><p>Add a calculator result or create a manual line for labor, delivery, equipment, or other costs.</p>
       ${button('Open calculators', 'page', 'calculator')}</div>`) +
-    button('Delete project', 'delete-project', '', 'text-button danger');
+    (revision ? '' : button('Delete project', 'delete-project', '', 'text-button danger'));
+}
+
+function revisionDownloads(id) {
+  return `<div class="actions">${button('Download PDF', 'pdf', id)}${button('Download Excel', 'xlsx', id)}</div>`;
+}
+
+function revisionsPage(project) {
+  const revisions = project.revisions ?? [];
+  const compare = revisions.length >= 2;
+  const baseline = comparisonSelection?.baseline ?? revisions.at(-2)?.id;
+  const later = comparisonSelection?.later ?? revisions.at(-1)?.id;
+  const options = selected => revisions.map((revision, index) =>
+    `<option value="${revision.id}"${revision.id === selected ? ' selected' : ''}>${escape(revisionLabel(revision, index + 1))}</option>`).join('');
+  const comparison = compare ? `<section class="panel revision-panel" aria-labelledby="compare-title">
+      <h2 id="compare-title">Compare revisions</h2>
+      <div class="form-grid revision-controls">
+        <label class="field">Baseline<select id="revision-baseline">${options(baseline)}</select></label>
+        <label class="field">Compare with<select id="revision-later">${options(later)}</select></label>
+      </div>
+      <div id="revision-comparison">${revisionComparison(project, baseline, later)}</div>
+      <span id="revision-comparison-status" class="sr-only" role="status"></span></section>` : '';
+  const history = revisions.length ? `<ul class="revision-list">${revisions.map((revision, index) => `<li>
+        <div><h3>${escape(revisionLabel(revision, index + 1))}</h3><p>Saved ${revision.date}${revision.note ? ' · ' + escape(revision.note) : ''}</p></div>
+        <div><strong>${php(projectCosting(revision.estimate).quoted)}</strong>
+          ${button('Open BOQ<span class="sr-only"> ' + escape(revisionLabel(revision, index + 1)) + '</span>', 'view-revision', revision.id)}</div>
+      </li>`).reverse().join('')}</ul>` : '<p>Save the current BOQ to start a revision history.</p>';
+  return button('Back to working BOQ', 'open-project', project.id, 'text-button back') +
+    header('Estimate revisions', escape(project.name) + ' · Saved revisions keep their quantities, rates, and costing.',
+      project.sections.length ? button('Save current BOQ', 'save-revision', '', 'primary') : '') +
+    comparison + `<section class="panel revision-panel"><h2>Saved revisions</h2>${history}
+      ${revisions.length === 1 ? '<p>Save another revision to compare the two versions.</p>' : ''}
+      ${!project.sections.length ? '<p>Add a work item to the working BOQ before saving a revision.</p>' : ''}</section>`;
+}
+
+function revisionComparison(project, baseline, later) {
+  if (baseline === later) return '<p class="notice">Choose two different revisions to compare.</p>';
+  const before = savedRevision(project, baseline);
+  const after = savedRevision(project, later);
+  if (!before || !after) return '';
+  const { costs, lines } = compareRevisions(before.estimate, after.estimate);
+  const delta = cents => (cents > 0 ? '+' : cents < 0 ? '−' : '') + php(Math.abs(cents) / 100);
+  const percent = (estimate, key) => number(estimate[key] ?? 0, 2) + '% · ';
+  const entry = value => value
+    ? `${number(value.line.qty, 4)} ${escape(value.line.unit)}<small>${php(value.line.rate)} / ${escape(value.line.unit)}<br>${escape(value.line.source)}</small>`
+    : '—';
+  const breakdown = tableRegion('Cost comparison', `<table class="revision-cost-table"><thead><tr>
+    ${['Cost', 'Baseline', 'Compared revision', 'Difference'].map(column).join('')}</tr></thead><tbody>
+    ${costs.map(({ label, before: earlier, after: later, amount }) => {
+      const key = label === 'Overhead' || label === 'Markup' ? label.toLowerCase() : '';
+      return `<tr><th scope="row">${label}</th><td>${key ? percent(before.estimate, key) : ''}${php(earlier / 100)}</td>
+        <td>${key ? percent(after.estimate, key) : ''}${php(later / 100)}</td><td>${delta(amount)}</td></tr>`;
+    }).join('')}</tbody></table>`);
+  const details = lines.length ? tableRegion('Changed BOQ lines', `<table class="revision-lines-table"><thead><tr>
+    ${['BOQ line', 'Change', 'Baseline', 'Compared revision', 'Difference'].map(column).join('')}</tr></thead><tbody>
+    ${lines.map(({ before, after, changes, amount }) => {
+      const item = after ?? before;
+      const previousName = before && after && before.line.name !== after.line.name ? '<small>Previously ' + escape(before.line.name) + '</small>' : '';
+      return `<tr><th scope="row">${escape(item.line.name)}<small>${escape(item.section)}</small>${previousName}</th>
+        <td>${changes.join(', ')}</td><td>${entry(before)}</td><td>${entry(after)}</td><td>${delta(amount)}</td></tr>`;
+    }).join('')}</tbody></table>`) : '<p>No changes to BOQ lines.</p>';
+  return `<div class="revision-delta"><span>Quoted total difference</span> <strong>${delta(costs.at(-1).amount)}</strong></div>
+    ${breakdown}<h3>Changed BOQ lines</h3>${details}`;
 }
 
 function prices() {
-  return header('Price book', 'Set the unit rates used for new estimates. Saved BOQ rates stay with their projects.') +
+  return header('Price book', 'Set the unit rates used for new estimates. Saved BOQ rates stay with their projects.',
+    button('Import supplier prices', 'import-prices', '', 'primary')) +
     `<div class="notice"><strong>${starterSource}</strong><br>These sample rates are placeholders in Philippine pesos. Replace them with supplier quotes for your location, including any delivery or taxes you want reflected in the estimate.</div>
     <section class="panel price-panel">${tableRegion('Philippine peso price book', `<table class="price-table">
       <thead><tr>${['Material', 'Trade', 'Unit', 'Unit rate', 'Source', 'Action'].map(column).join('')}</tr></thead>
@@ -260,12 +367,66 @@ let dialogSubmit;
 function modal(title, body, submitLabel, submit, extra = '') {
   dialogSubmit = submit;
   toast.textContent = '';
-  dialog.innerHTML = `<form id="dialog-form" aria-labelledby="dialog-title"><div class="dialog-head"><h2 id="dialog-title">${title}</h2>
+  dialog.innerHTML = `<form id="dialog-form" aria-labelledby="dialog-title"><div class="dialog-head"><h2 id="dialog-title" tabindex="-1">${title}</h2>
     ${button('Close', 'close-dialog', '', 'text-button')}</div><div class="dialog-body">${body}</div>
     <p class="dialog-status" role="status"></p>
     <div class="dialog-actions">${extra}<button class="primary" type="submit">${submitLabel}</button></div></form>`;
-  dialog.showModal();
-  dialog.querySelector('input, select')?.focus();
+  if (!dialog.open) dialog.showModal();
+  (dialog.querySelector('input, select') || dialog.querySelector('#dialog-title')).focus();
+}
+
+function supplierImport() {
+  modal('Import supplier prices',
+    '<p>Choose a CSV or Excel (.xlsx) file with Material, Unit, and Unit rate (PHP) columns. For Excel, put the prices on the first worksheet. Use the template for the Price book names and units.</p>' +
+    '<label class="field">Price file<input type="file" required name="supplierFile" accept=".csv,.xlsx"></label>' +
+    textField('supplier', 'Supplier or quote reference (optional)', '', 160, false),
+    'Preview prices', async ({ supplierFile, supplier }) => {
+      const form = dialog.querySelector('form');
+      const submit = form.querySelector('[type=submit]');
+      submit.disabled = true;
+      submit.textContent = 'Reading file…';
+      const isCurrent = () => dialog.open && dialog.querySelector('form') === form;
+      try {
+        const rows = await readSupplierFile(supplierFile);
+        if (isCurrent()) supplierPreview(rows, supplier.trim() || supplierFile.name.slice(0, 160));
+      } catch (error) {
+        if (isCurrent()) {
+          announce(error.message || 'The price file could not be read.');
+          submit.disabled = false;
+          submit.textContent = 'Preview prices';
+        }
+      }
+    }, button('Download CSV template', 'supplier-template', '', 'text-button'));
+}
+
+function supplierPreview(rows, source) {
+  const preview = analyzeSupplierRows(rows, load().prices);
+  const ready = preview.filter(row => !row.issues.length);
+  const skipped = preview.length - ready.length;
+  const price = rate => rate == null ? '—' : php(rate);
+  const table = `<table><thead><tr>${['Row', 'Material', 'Check', 'File unit', 'Book unit', 'Current rate', 'Import rate'].map(column).join('')}</tr></thead>
+    <tbody>${preview.map(row => `<tr><td>${row.number}</td><th scope="row">${escape(row.item?.name ?? row.material.slice(0, 160)) || '—'}</th>
+      <td>${row.issues.length ? `<strong class="import-issue">${row.issues.join(' · ')}</strong>` : 'Ready'}</td>
+      <td>${escape(row.unit.slice(0, 40)) || '—'}</td><td>${row.item?.unit ?? '—'}</td>
+      <td>${price(row.current?.rate)}</td><td>${price(row.rate)}</td></tr>`).join('')}</tbody></table>`;
+  modal('Preview supplier prices',
+    `<div class="import-preview"><div class="notice"><strong>${ready.length} ready · ${skipped} skipped</strong><br>
+      ${ready.length ? 'Applying updates the Price book for new estimates. Saved BOQs keep their original rates.' : 'Correct the listed issues and choose the file again.'}</div>
+      ${tableRegion('Supplier price preview', table)}</div>`,
+    `Apply ${ready.length} ${ready.length === 1 ? 'rate' : 'rates'}`, () => {
+      if (!ready.length) return;
+      if (change(next => {
+        for (const row of ready) {
+          const current = priceFor(row.item.id, next.prices);
+          if (current.rate !== row.current.rate || current.source !== row.current.source) {
+            throw new Error('A price changed after this preview. Choose the file again to see the current rates.');
+          }
+        }
+        const importedOn = date();
+        for (const row of ready) next.prices[row.item.id] = { rate: row.rate, note: source, date: importedOn };
+      })) finish(`Imported ${ready.length} ${ready.length === 1 ? 'rate' : 'rates'}.`, 'import-prices');
+    }, button('Choose another file', 'import-prices', '', 'text-button'));
+  if (!ready.length) dialog.querySelector('[type=submit]').disabled = true;
 }
 
 function projectFields(project = {}) {
@@ -316,11 +477,29 @@ function saveProject(id, update) {
   });
 }
 
+function saveCurrentRevision() {
+  const project = selectedProject();
+  if (!project.sections.length) return;
+  modal('Save BOQ revision',
+    `<p>Save a copy of the working BOQ at its current quoted total of <strong>${php(projectCosting(project).quoted)}</strong>.</p>` +
+    textField('revisionName', 'Revision name', '', 60) +
+    textField('note', 'Reason for this revision (optional)', '', 240, false), 'Save revision', fields => {
+      const name = fields.revisionName.trim();
+      if (!name) return announce('Enter a revision name.');
+      if (saveProject(project.id, item => {
+        (item.revisions ??= []).push(createRevision(project, name, fields.note.trim()));
+      })) {
+        comparisonSelection = null;
+        finish('BOQ revision saved.', 'save-revision');
+      }
+    });
+}
+
 function addQuote() {
   if (!quote) return;
   const value = quote;
   const choices = state.projects.map(project => `<option value="${project.id}">${escape(project.name)}</option>`).join('');
-  modal('Add takeoff to project', textField('section', 'Work item name', calculators[tool].name) +
+  modal(assemblies[tool] ? 'Add assembly to project' : 'Add takeoff to project', textField('section', 'Work item name', takeoffTools[tool].name) +
     (choices ? `<label class="field">Save to<select name="project"><option value="">New project</option>${choices}</select></label>` : '') +
     `<div id="new-project-fields">${projectFields()}</div>`, 'Save takeoff', fields => {
       const section = takeoffSection(fields.section.trim(), value);
@@ -403,12 +582,15 @@ const actions = {
     app.querySelector('[data-action="tool"][aria-pressed="true"]').focus();
   },
   reset: () => {
-    for (const field of calculators[tool].fields) drafts[tool][field.key] = field.value;
+    for (const field of takeoffTools[tool].fields) drafts[tool][field.key] = field.value;
     render();
     app.querySelector('[data-action="reset"]').focus();
   },
   add: addQuote,
   'open-project': value => go('projects', value),
+  'show-revisions': () => go('projects', currentProject, 'history'),
+  'view-revision': value => go('projects', currentProject, value),
+  'save-revision': saveCurrentRevision,
   'sample-project': openSampleProject,
   'new-project': () => modal('New project', projectFields(), 'Create project', fields => {
     if (!fields.name.trim()) return announce('Enter a project name.');
@@ -439,10 +621,10 @@ const actions = {
     const section = selectedProject().sections.find(item => item.id === sectionId);
     lineForm(section, section.lines.find(item => item.id === lineId));
   },
-  remove: value => modal('Remove work item?', '<p>This removes the work item and its material lines from the project.</p>', 'Remove work item', () => {
+  remove: value => modal('Remove work item?', '<p>This removes the work item and its lines from the project.</p>', 'Remove work item', () => {
     if (saveProject(currentProject, project => { project.sections = project.sections.filter(item => item.id !== value); })) finish('Work item removed.');
   }),
-  'delete-project': () => modal('Delete project?', '<p>This removes the project and its bill of quantities from this browser.</p>', 'Delete project', () => {
+  'delete-project': () => modal('Delete project?', '<p>This removes the project, its bill of quantities, and any saved revisions from this browser.</p>', 'Delete project', () => {
     if (change(next => { next.projects = next.projects.filter(item => item.id !== currentProject); })) {
       dialog.close(); go('projects'); announce('Project deleted.');
     }
@@ -457,6 +639,12 @@ const actions = {
         finish('Local rate saved.', 'edit-price', value);
     }, local ? button('Use starter rate', 'reset-price', value, 'text-button') : '');
   },
+  'import-prices': supplierImport,
+  'supplier-template': () => {
+    const csvCell = value => '"' + value.replaceAll('"', '""') + '"';
+    const rows = [supplierHeaders, ...starterPrices.map(item => [item.name, item.unit, ''])];
+    download('\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n'), 'Tantiya-supplier-prices.csv', 'text/csv;charset=utf-8');
+  },
   'reset-price': value => {
     if (change(next => { delete next.prices[value]; })) finish('Starter rate restored.', 'edit-price', value);
   },
@@ -467,15 +655,18 @@ const actions = {
       announce('Workspace backup downloaded.');
     } catch { announce('The workspace could not be read.'); }
   },
-  pdf: (_, control) => exportProject(control, exportPdf, 'PDF'),
-  xlsx: (_, control) => exportProject(control, exportExcel, 'Excel'),
+  pdf: (value, control) => exportProject(value, control, exportPdf, 'PDF'),
+  xlsx: (value, control) => exportProject(value, control, exportExcel, 'Excel'),
 };
 
-async function exportProject(control, run, type) {
-  const project = selectedProject();
+async function exportProject(revisionId, control, run, type) {
+  const working = selectedProject();
+  const revision = revisionId ? savedRevision(working, revisionId) : null;
+  if (revisionId && !revision) return announce('This saved revision is no longer available.');
+  const project = revision?.estimate ?? working;
   if (!project || !itemLines(project).length) return;
   control.disabled = true;
-  try { await run(project); announce(type + ' BOQ downloaded.'); }
+  try { await run(project, revision); announce(type + ' BOQ downloaded.'); }
   catch (error) { announce(type + ' export failed. ' + error.message); }
   finally { control.disabled = false; }
 }
@@ -522,7 +713,10 @@ window.addEventListener('storage', event => {
   }
   try {
     state = load();
-    if (!dialog.open && !document.activeElement?.matches('input, select')) render();
+    if (!dialog.open) {
+      if (!document.activeElement?.matches('input, select')) render();
+      else if (page === 'calculator') refreshQuote();
+    }
   } catch { announce('The workspace could not be refreshed.'); }
 });
 
