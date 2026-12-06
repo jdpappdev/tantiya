@@ -8,6 +8,8 @@ Download the **tantiya-offline** artifact from a successful **Build and test** r
 
 ## Estimate a project
 
+To try a filled-in estimate, open **Projects → Load sample project**. The sample is editable and uses the bundled starter rates. Opening it again keeps your edits.
+
 1. Open **Calculators**, choose a work type, and enter your measurements. The estimate updates as you type and shows its calculation basis below the worksheet.
 2. Open **Price book** to replace a starter rate with a supplier quote. The book has 13 illustrative Philippine peso rates authored for this first build in December 2026. They have no survey region or supplier attribution. You can record a supplier or price note with each local override.
 3. Choose **Add to project** to create a project or add a takeoff to an existing one. The BOQ keeps each line's quantity, rate, and source as saved. Edit a BOQ line directly if its rate changes. Use **Manual item** for labor, delivery, additional materials, or other costs.
@@ -16,6 +18,8 @@ Download the **tantiya-offline** artifact from a successful **Build and test** r
 Calculators cover concrete slabs, block walls, rebar weight, tiles, paint, roofing sheets, wire runs, and pipe runs. Check specified materials, supplier pack sizes, coverage, and site allowances before purchasing.
 
 ## Keep your work
+
+Use the **Dark mode** switch in the top bar to change the app's appearance. The app starts with your system's color setting until you choose a mode. Your choice stays in the current browser.
 
 The browser profile and app file location determine which local workspace opens. Use **Backup & restore** to download a JSON copy of all projects and local rates before moving the app, changing browsers, or clearing browser data. Restore adds projects, keeps conflicting project versions as copies, and gives current local price overrides priority.
 

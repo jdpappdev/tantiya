@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs/dist/exceljs.min.js';
 import pdfMake from 'pdfmake/build/pdfmake.js';
 import fonts from 'pdfmake/build/vfs_fonts.js';
 import { cents, number, php, total } from './estimate.js';
-import logo from './logo.svg';
+import { wordmarkForPdf } from './brand.js';
 
 pdfMake.addVirtualFileSystem(fonts);
 const xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -31,7 +31,7 @@ export async function exportExcel(project) {
   sheet.columns = [25, 39, 15, 12, 21, 21, 61].map(width => ({ width }));
   sheet.mergeCells('A1:G1');
   sheet.getCell('A1').value = 'TANTIYA / BILL OF QUANTITIES';
-  sheet.getCell('A1').font = { bold: true, size: 16, color: { argb: 'FF242922' } };
+  sheet.getCell('A1').font = { bold: true, size: 16, color: { argb: 'FF011642' } };
   sheet.getRow(1).height = 27;
   sheet.mergeCells('A2:G2');
   sheet.getCell('A2').value = project.name + (project.location ? ' · ' + project.location : '');
@@ -72,14 +72,15 @@ function styleHeading(row) {
   row.height = 25;
   row.eachCell({ includeEmpty: true }, cell => {
     cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF343E2C' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF011642' } };
   });
 }
 
 export async function exportPdf(project) {
+  const wordmark = await wordmarkForPdf();
   const lines = linesOf(project);
   const entries = lines.map(line => [
-    line.section, { stack: [{ text: line.name }, { text: line.source, color: '#5a6254', fontSize: 7 }] },
+    line.section, { stack: [{ text: line.name }, { text: line.source, color: '#465875', fontSize: 7 }] },
     { text: number(line.qty, 4), alignment: 'right' },
     line.unit,
     { text: php(line.rate).slice(1), alignment: 'right' },
@@ -92,14 +93,11 @@ export async function exportPdf(project) {
   const doc = pdfMake.createPdf({
     info: { title: project.name + ' — Bill of quantities', author: 'Tantiya' },
     pageSize: 'A4', pageMargins: [36, 35, 36, 42],
-    defaultStyle: { fontSize: 9, color: '#252a22' },
+    defaultStyle: { fontSize: 9, color: '#182842' },
     footer: (current, pages) => ({ text: 'TANTIYA    /    ' + current + ' of ' + pages, alignment: 'right', margin: [36, 12, 36, 0], fontSize: 8 }),
     content: [
-      { columns: [
-        { svg: logo, width: 18 },
-        { text: 'TANTIYA', bold: true, color: '#535d40', letterSpacing: 2, margin: [6, 4, 0, 0] },
-      ] },
-      { text: 'Bill of quantities', fontSize: 26, bold: true, margin: [0, 12, 0, 4] },
+      { image: wordmark, width: 124 },
+      { text: 'Bill of quantities', fontSize: 26, bold: true, margin: [0, 8, 0, 4] },
       { text: project.name, fontSize: 15, bold: true },
       { text: [project.location, 'Updated ' + project.updated, 'PHP'].filter(Boolean).join('  ·  '), margin: [0, 4, 0, 20] },
       {
@@ -108,7 +106,7 @@ export async function exportPdf(project) {
           body: [headings.slice(0, 6).map(text => ({ text, color: 'white', bold: true })), ...entries, summary],
         },
         layout: {
-          fillColor: (row, node) => row === 0 ? '#343e2c' : row === node.table.body.length - 1 ? '#e5e7d9' : row % 2 === 0 ? '#f3f2eb' : '#ffffff',
+          fillColor: (row, node) => row === 0 ? '#011642' : row === node.table.body.length - 1 ? '#fff0cf' : row % 2 === 0 ? '#f0f4f9' : '#ffffff',
           hLineWidth: () => 0, vLineWidth: () => 0, paddingTop: () => 6, paddingBottom: () => 6,
         },
       },

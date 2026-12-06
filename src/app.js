@@ -3,8 +3,17 @@ import { load, save, readBackup, mergeBackup } from './storage.js';
 import { download, exportExcel, exportPdf } from './exports.js';
 import { drawSketch } from './sketch.js';
 import logo from './logo.svg';
+import { wordmark, wordmarkWidth, wordmarkHeight } from './brand.js';
+import calculatorIcon from './icons/calculator.svg';
+import projectsIcon from './icons/folder-open.svg';
+import pricesIcon from './icons/book-open-text.svg';
+import backupIcon from './icons/archive.svg';
 
 const app = document.querySelector('#app');
+const themeKey = 'tantiya.theme';
+const themeRoot = document.documentElement;
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => themeRoot.dataset.theme === 'dark' || (!themeRoot.dataset.theme && systemDark.matches);
 const logoUrl = 'data:image/svg+xml,' + encodeURIComponent(logo);
 const favicon = document.createElement('link');
 favicon.rel = 'icon';
@@ -12,7 +21,12 @@ favicon.href = logoUrl;
 document.head.append(favicon);
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
-const pages = { calculator: ['▤', 'Calculators'], projects: ['▱', 'Projects'], prices: ['≡', 'Price book'], data: ['⇩', 'Backup & restore'] };
+const pages = {
+  calculator: [calculatorIcon, 'Calculators'],
+  projects: [projectsIcon, 'Projects'],
+  prices: [pricesIcon, 'Price book'],
+  data: [backupIcon, 'Backup & restore'],
+};
 const drafts = Object.fromEntries(Object.entries(calculators).map(([id, calc]) => [
   id, Object.fromEntries(calc.fields.map(field => [field.key, field.value])),
 ]));
@@ -25,6 +39,7 @@ try { state = load(); } catch {
 let page = 'calculator';
 let tool = 'slab';
 let currentProject = null;
+const sampleProjectId = '1a0c33f8-0284-45a9-8fd7-892852856ce7';
 let quote;
 let messageTimer;
 
@@ -72,14 +87,18 @@ function header(title, description, actions = '') {
 function render() {
   const content = { calculator, projects, prices, data }[page]();
   app.innerHTML = `<aside class="sidebar"><div class="brand">
-    <img class="brand-mark" src="${logoUrl}" width="40" height="40" alt=""><span>Tantiya</span>
+    <img class="brand-mark" width="${wordmarkWidth}" height="${wordmarkHeight}" alt="Tantiya">
     </div><nav aria-label="Workspace"><span class="nav-title">WORKSPACE</span>
     ${Object.entries(pages).map(([id, [icon, label]]) =>
-      `<button type="button" data-action="page" data-value="${id}" ${id === page ? 'aria-current="page"' : ''}><span aria-hidden="true">${icon}</span>${label}</button>`).join('')}
+      `<button type="button" data-action="page" data-value="${id}" ${id === page ? 'aria-current="page"' : ''}><span class="nav-icon" aria-hidden="true">${icon}</span><span>${label}</span></button>`).join('')}
     </nav><div class="local-foot"><span class="local-dot"></span><div>Local workspace<small>Philippines · PHP</small></div></div></aside>
-    <div class="body"><div class="topbar"><span>Workspace <b aria-hidden="true">/</b> <strong>${pages[page][1]}</strong></span>
-    <span class="offline"><span class="local-dot"></span>Offline ready</span></div>
+    <div class="body"><div class="topbar"><span><span class="workspace-prefix">Workspace <b aria-hidden="true">/</b> </span><strong>${pages[page][1]}</strong></span>
+    <div class="topbar-tools">
+      <label class="theme-switch"><input id="dark-mode" type="checkbox" role="switch" ${isDark() ? 'checked' : ''}>Dark mode</label>
+      <span class="offline"><span class="local-dot"></span>Offline ready</span>
+    </div></div>
     <main id="workspace">${storageError ? `<p class="notice" role="alert">${escape(storageError)}</p>` : ''}${content}</main></div>`;
+  app.querySelector('.brand-mark').src = wordmark;
   if (page === 'calculator') refreshQuote();
 }
 
@@ -130,7 +149,7 @@ function refreshQuote() {
   const values = Object.fromEntries(Array.from(form.elements)
     .filter(input => input.name)
     .map(input => [input.name, input.type === 'number' ? input.valueAsNumber : input.value]));
-  drawSketch(document.querySelector('canvas'), calculators[tool].sketch, values);
+  drawSketch(document.querySelector('canvas'), calculators[tool].sketch, values, isDark());
   const output = document.querySelector('#estimate-result');
   const add = document.querySelector('[data-action="add"]');
   try {
@@ -150,7 +169,21 @@ function refreshQuote() {
   }
 }
 
+function refreshTheme() {
+  document.querySelector('#dark-mode').checked = isDark();
+  if (page === 'calculator') refreshQuote();
+}
+
 app.addEventListener('change', event => {
+  if (event.target.id === 'dark-mode') {
+    const preference = event.target.checked ? 'dark' : 'light';
+    themeRoot.dataset.theme = preference;
+    try { localStorage.setItem(themeKey, preference); } catch {
+      // The switch still applies for this session when local storage is unavailable.
+    }
+    refreshTheme();
+    return;
+  }
   if (event.target.form?.id === 'measure-form' && quote) {
     document.querySelector('#estimate-status').textContent = 'Estimated materials ' + php(total(quote.lines));
   }
@@ -159,11 +192,13 @@ app.addEventListener('change', event => {
 function projects() {
   const project = selectedProject();
   if (project) return projectDetail(project);
-  return header('Projects', 'Open a saved estimate or start a new bill of quantities.', button('＋ New project', 'new-project', '', 'primary')) +
+  const sampleLabel = state.projects.some(item => item.id === sampleProjectId) ? 'Open sample project' : 'Load sample project';
+  const actions = button(sampleLabel, 'sample-project') + button('＋ New project', 'new-project', '', 'primary');
+  return header('Projects', 'Open a saved estimate or start a new bill of quantities.', actions) +
     (state.projects.length ? `<div class="project-list">${[...state.projects].reverse().map(item => `<article class="panel project-card">
       <p class="eyebrow">${item.sections.length} work item${item.sections.length === 1 ? '' : 's'}</p><h2>${escape(item.name)}</h2>
       <p>${escape(item.location || 'Local project')} · ${item.updated}</p><strong>${php(total(itemLines(item)))}</strong>
-      ${button('Open project →', 'open-project', item.id, 'secondary')}</article>`).join('')}</div>` :
+      ${button('Open project', 'open-project', item.id, 'secondary')}</article>`).join('')}</div>` :
       `<div class="panel empty"><h2>No saved projects yet</h2><p>Create a project here or add a takeoff from a calculator.</p>
       ${button('Open calculators', 'page', 'calculator')}</div>`);
 }
@@ -171,7 +206,7 @@ function projects() {
 function projectDetail(project) {
   const lines = itemLines(project);
   const actions = button('Edit project', 'edit-project') + button('＋ Manual item', 'manual', '', 'primary');
-  return button('← All projects', 'page', 'projects', 'text-button back') +
+  return button('All projects', 'page', 'projects', 'text-button back') +
     header(project.name, [project.location, 'Updated ' + project.updated].filter(Boolean).map(escape).join(' · '), actions) +
     `<div class="project-summary"><div><span>ESTIMATED TOTAL</span><strong>${php(total(lines))}</strong></div>
       ${lines.length ? `<div class="actions">${button('Download PDF', 'pdf')}${button('Download Excel', 'xlsx')}</div>` : ''}</div>` +
@@ -237,6 +272,25 @@ function newProject(fields) {
   return { id: uid(), name: fields.name.trim(), location: fields.location.trim(), date: date(), updated: date(), sections: [] };
 }
 
+function takeoffSection(name, quote) {
+  return { id: uid(), name, inputs: quote.inputs, method: quote.method,
+    lines: quote.lines.map(line => ({ ...line, id: uid() })) };
+}
+
+function openSampleProject() {
+  if (change(next => {
+    if (next.projects.some(project => project.id === sampleProjectId)) return;
+    const project = newProject({ name: 'Sample · Backyard workshop', location: 'Illustrative estimate · Laguna' });
+    project.id = sampleProjectId;
+    project.sections = ['slab', 'masonry', 'tile', 'paint'].map(id => {
+      const calc = calculators[id];
+      const inputs = Object.fromEntries(calc.fields.map(field => [field.key, field.value]));
+      return takeoffSection(calc.name, calculate(id, inputs, {}));
+    });
+    next.projects.push(project);
+  })) go('projects', sampleProjectId);
+}
+
 function saveProject(id, update) {
   return change(next => {
     const project = next.projects.find(item => item.id === id);
@@ -253,8 +307,7 @@ function addQuote() {
   modal('Add takeoff to project', textField('section', 'Work item name', calculators[tool].name) +
     (choices ? `<label class="field">Save to<select name="project"><option value="">New project</option>${choices}</select></label>` : '') +
     `<div id="new-project-fields">${projectFields()}</div>`, 'Save takeoff', fields => {
-      const section = { id: uid(), name: fields.section.trim(), inputs: value.inputs, method: value.method,
-        lines: value.lines.map(line => ({ ...line, id: uid() })) };
+      const section = takeoffSection(fields.section.trim(), value);
       if (!fields.project && !fields.name.trim()) return announce('Enter a project name.');
       if (!section.name) return announce('Enter a work item name.');
       let id = fields.project;
@@ -338,6 +391,7 @@ const actions = {
   },
   add: addQuote,
   'open-project': value => go('projects', value),
+  'sample-project': openSampleProject,
   'new-project': () => modal('New project', projectFields(), 'Create project', fields => {
     if (!fields.name.trim()) return announce('Enter a project name.');
     const project = newProject(fields);
@@ -426,7 +480,17 @@ document.addEventListener('submit', async event => {
   } catch { announce('Choose a valid Tantiya backup file no larger than 10 MB.'); }
 });
 
-window.addEventListener('storage', () => {
+systemDark.addEventListener('change', () => {
+  if (!themeRoot.dataset.theme) refreshTheme();
+});
+
+window.addEventListener('storage', event => {
+  if (event.key === themeKey) {
+    if (event.newValue === 'light' || event.newValue === 'dark') themeRoot.dataset.theme = event.newValue;
+    else delete themeRoot.dataset.theme;
+    refreshTheme();
+    return;
+  }
   try {
     state = load();
     if (!dialog.open && !document.activeElement?.matches('input, select')) render();
