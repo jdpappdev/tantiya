@@ -93,6 +93,7 @@ function header(title, description, actions = '') {
 }
 
 function render() {
+  const pickerScroll = app.querySelector('.tool-picker')?.scrollLeft ?? 0;
   const content = { calculator, projects, prices, data }[page]();
   app.innerHTML = `<aside class="sidebar"><div class="brand">
     <img class="brand-mark" width="${wordmarkWidth}" height="${wordmarkHeight}" alt="Tantiya">
@@ -107,7 +108,21 @@ function render() {
     </div></div>
     <main id="workspace">${storageError ? `<p class="notice" role="alert">${escape(storageError)}</p>` : ''}${content}</main></div>`;
   app.querySelector('.brand-mark').src = wordmarkForTheme(isDark());
-  if (page === 'calculator') refreshQuote();
+  if (page === 'calculator') {
+    positionCalculatorPicker(pickerScroll);
+    refreshQuote();
+  }
+}
+
+function positionCalculatorPicker(scrollLeft) {
+  const picker = app.querySelector('.tool-picker');
+  if (picker.scrollWidth <= picker.clientWidth) return;
+  picker.scrollLeft = scrollLeft;
+  const bounds = picker.getBoundingClientRect();
+  const active = picker.querySelector('[aria-pressed="true"]').getBoundingClientRect();
+  const inset = parseFloat(getComputedStyle(picker).scrollPaddingLeft) || 0;
+  if (active.left < bounds.left + inset) picker.scrollLeft += active.left - bounds.left - inset;
+  else if (active.right > bounds.right - inset) picker.scrollLeft += active.right - bounds.right + inset;
 }
 
 function numeric(id, label, value, { key = id, unit = '', min = 0, max = 1e9, step = 'any', describedBy = '' } = {}) {
@@ -686,7 +701,7 @@ const actions = {
   tool: value => {
     tool = value;
     render();
-    app.querySelector('[data-action="tool"][aria-pressed="true"]').focus();
+    app.querySelector('[data-action="tool"][aria-pressed="true"]').focus({ preventScroll: true });
   },
   reset: () => {
     for (const field of takeoffTools[tool].fields) drafts[tool][field.key] = field.value;

@@ -226,8 +226,20 @@ dialog:has(.import-preview) { width: min(860px, calc(100% - 24px)); }
   main { padding: 21px 13px; }
   .topbar { min-height: 42px; padding: 7px 13px; }
   .worksheet { grid-template-columns: minmax(0, 1fr); gap: 13px; }
-  .tool-picker { gap: 5px; padding-bottom: 14px; }
-  .tool-picker button { padding-inline: 9px; }
+  .tool-picker {
+    flex-wrap: nowrap;
+    gap: 5px;
+    margin: -6px -6px 10px;
+    padding: 6px 6px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--control-edge) transparent;
+  }
+  .tool-picker [role="group"] { flex: none; flex-wrap: nowrap; }
+  .tool-picker button { padding-inline: 9px; white-space: nowrap; }
   .measure, .result { padding: 14px; }
   .blueprint { height: 153px; }
 }
