@@ -21,12 +21,6 @@ Calculators cover concrete slabs, block walls, rebar weight, tiles, paint, roofi
 
 Open **Calculators → Block wall assembly**, enter the net wall area in m², and set the labor rate per person-day. The 4-inch hollow-block template scales blocks, mortar cement and sand, and laying labor using the illustrative allowances shown in the worksheet. Materials use the current Price book. **Add assembly to project** saves the preview as one BOQ work item with its component rates, quantities, and calculation basis.
 
-## Measure walls from a PDF
-
-Open **Plan takeoff** and choose a local PDF elevation. Mark both ends of a known dimension, enter its length in metres, and choose **Set scale**. Trace and name each wall on that page. Select a wall by name before tracing its openings, and use **Finish trace** to close each outline.
-
-Select the walls you want and choose **Add selected walls to project**. Each becomes a separate BOQ item priced with the Block wall assembly. **Use in Block wall assembly** opens the active wall for an individual estimate. Wall areas are rounded to 0.01 m², and the saved BOQ records the PDF filename, page, calibration distance, and measured areas. The open PDF and its traces stay in the current session.
-
 ## Import supplier prices
 
 Open **Price book → Import supplier prices** and download the CSV template for the existing materials and units. Fill in the rates you want to update. You can import a UTF-8 CSV or place the same columns on the first worksheet of an Excel (.xlsx) file. Enter rates in Philippine pesos and add a supplier name or quote reference if you want it recorded in the Price book.
@@ -63,4 +57,4 @@ The first command installs the pinned build dependencies over the network. The b
 - `src/storage.js` handles browser-local storage and JSON backups. `src/exports.js` generates PDF and Excel files.
 - The [design guide](DESIGN.md) records the interface and logo decisions. The [workflow](.github/workflows/checks.yml) tests the calculation engine and builds the standalone app.
 
-The browser build uses Manrope, pdfmake with bundled Roboto, ExcelJS, PDF.js, and polygon-clipping. The built HTML includes their notices. The ExcelJS dependency tree has npm audit findings for Node-side archive tooling and UUID versions. The app uses ExcelJS's browser bundle to read supplier workbooks and write BOQ workbooks. Workspace backups use JSON.
+The browser build uses Manrope, pdfmake with bundled Roboto, and ExcelJS. The built HTML includes their notices. The ExcelJS dependency tree has npm audit findings for Node-side archive tooling and UUID versions. The app uses ExcelJS's browser bundle to read supplier workbooks and write BOQ workbooks. Workspace backups use JSON.

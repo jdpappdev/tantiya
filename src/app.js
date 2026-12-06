@@ -5,12 +5,10 @@ import { createClientQuotePdf, download, exportExcel, exportPdf } from './export
 import { quoteLimits, validQuoteDetails } from './client-quote.js';
 import { analyzeSupplierRows, readSupplierFile, supplierHeaders } from './supplier-import.js';
 import { compareRevisions, createRevision, revisionLabel } from './revisions.js';
-import { createPlanTakeoff } from './plan-takeoff.js';
 import { drawSketch } from './sketch.js';
 import logo from './logo.svg';
 import { wordmarkForTheme, wordmarkWidth, wordmarkHeight } from './brand.js';
 import calculatorIcon from './icons/calculator.svg';
-import planIcon from './icons/plan.svg';
 import projectsIcon from './icons/folder-open.svg';
 import pricesIcon from './icons/book-open-text.svg';
 import backupIcon from './icons/archive.svg';
@@ -29,7 +27,6 @@ const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 const pages = {
   calculator: [calculatorIcon, 'Calculators'],
-  plan: [planIcon, 'Plan takeoff'],
   projects: [projectsIcon, 'Projects'],
   prices: [pricesIcon, 'Price book'],
   data: [backupIcon, 'Backup & restore'],
@@ -50,8 +47,6 @@ let revisionView = null;
 let comparisonSelection = null;
 const sampleProjectId = 'eb35484c-6c25-4236-ba2e-272c125aa154';
 let quote;
-let planWorkspace;
-let assemblyMeasurement;
 let messageTimer;
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -98,7 +93,7 @@ function header(title, description, actions = '') {
 }
 
 function render() {
-  const content = { calculator, plan, projects, prices, data }[page]();
+  const content = { calculator, projects, prices, data }[page]();
   app.innerHTML = `<aside class="sidebar"><div class="brand">
     <img class="brand-mark" width="${wordmarkWidth}" height="${wordmarkHeight}" alt="Tantiya">
     </div><nav aria-label="Workspace"><span class="nav-title">WORKSPACE</span>
@@ -113,38 +108,6 @@ function render() {
     <main id="workspace">${storageError ? `<p class="notice" role="alert">${escape(storageError)}</p>` : ''}${content}</main></div>`;
   app.querySelector('.brand-mark').src = wordmarkForTheme(isDark());
   if (page === 'calculator') refreshQuote();
-  if (page === 'plan') {
-    const areaField = assemblies.blockWall.fields.find(field => field.key === 'area');
-    planWorkspace ??= createPlanTakeoff({ sendArea: usePlanArea, saveWalls: addPlanWalls, areaRange: areaField });
-    app.querySelector('#plan-view').replaceWith(planWorkspace);
-  }
-}
-
-function plan() {
-  return header('Plan takeoff', 'Calibrate a PDF page, trace walls and their openings, and add the measured areas to a project.') +
-    '<div id="plan-view"></div>';
-}
-
-function usePlanArea(measurement) {
-  assemblyMeasurement = measurement;
-  tool = 'blockWall';
-  drafts[tool].area = measurement.area;
-  go('calculator');
-  document.querySelector('#measure-title').scrollIntoView({ block: 'nearest' });
-  announce('Measured area added to Block wall assembly.');
-}
-
-function planBasis(measurement) {
-  const area = value => number(value, 2) + ' m²';
-  const name = measurement.filename.slice(0, 160);
-  return `PDF ${name}, page ${measurement.page} · Gross wall ${area(measurement.gross)} · Openings ${measurement.openings} totaling ${area(measurement.deductions)} · Measured net ${area(measurement.net)} · Scale reference ${number(measurement.reference, 4)} m`;
-}
-
-function addPlanBasis(estimate, measurement) {
-  const source = planBasis(measurement);
-  estimate.inputs += ' · ' + source;
-  estimate.method += ' Net wall area was traced on a calibrated PDF page and rounded to 0.01 m² for the assembly.';
-  return source;
 }
 
 function numeric(id, label, value, { key = id, unit = '', min = 0, max = 1e9, step = 'any' } = {}) {
@@ -210,7 +173,6 @@ function refreshQuote() {
     if (!form.matches(':valid')) throw new Error('Enter values within the allowed ranges to see an estimate.');
     quote = calculate(tool, values, state.prices);
     if (quote.lines.some(line => !validAmount(line))) throw new Error('Use smaller dimensions or divide the takeoff into separate work items.');
-    const source = tool === 'blockWall' && assemblyMeasurement ? addPlanBasis(quote, assemblyMeasurement) : '';
     output.innerHTML = `<div class="estimate-total"><span>${assembly ? 'ESTIMATED DIRECT COST' : 'ESTIMATED MATERIAL COST'}</span><strong>${php(total(quote.lines))}</strong>
       <span class="net">${quote.label} <b>${number(quote.value, 4)} ${quote.unit}</b></span></div>
       ${tableRegion(assembly ? 'Assembly takeoff' : 'Material takeoff', `<table><thead><tr>${[assembly ? 'Component' : 'Material', assembly ? 'Quantity' : 'Order qty', 'Amount'].map(column).join('')}</tr></thead>
@@ -218,8 +180,7 @@ function refreshQuote() {
           const rateLabel = line.costType === 'Labor' ? 'Labor allowance' : (line.source.startsWith('Local') ? 'Local rate' : 'Starter rate');
           return `<tr><th scope="row">${escape(line.name)}<small>${php(line.rate)} / ${line.unit} · ${rateLabel}</small></th>
             <td>${number(line.qty, 4)} ${line.unit}</td><td>${php(cents(line) / 100)}</td></tr>`;
-        }).join('')}</tbody></table>`)}
-      ${source ? `<p class="notice plan-basis">${escape(source)}</p>` : ''}`;
+        }).join('')}</tbody></table>`)}`;
     add.disabled = false;
   } catch (error) {
     quote = undefined;
@@ -584,48 +545,23 @@ function openClientQuote(id) {
 function addQuote() {
   if (!quote) return;
   const value = quote;
-  const name = tool === 'blockWall' && assemblyMeasurement ? assemblyMeasurement.name : takeoffTools[tool].name;
-  takeoffSaveDialog(assemblies[tool] ? 'Add assembly to project' : 'Add takeoff to project',
-    textField('section', 'Work item name', name), 'Save takeoff', fields => {
-      if (!fields.section.trim()) throw new Error('Enter a work item name.');
-      return [takeoffSection(fields.section.trim(), value)];
-    }, 'Takeoff saved to the project.');
-}
-
-function addPlanWalls(walls) {
-  const rateField = assemblies.blockWall.fields.find(field => field.key === 'laborRate');
-  const previousRate = Number(drafts.blockWall.laborRate);
-  const rate = drafts.blockWall.laborRate === '' || !Number.isFinite(previousRate) ? rateField.value
-    : Math.min(rateField.max, Math.max(rateField.min, Number(previousRate.toFixed(2))));
-  const selected = `<ul class="plan-save-list">${walls.map(wall =>
-    `<li><span>${escape(wall.name)}</span><strong>${number(wall.area, 2)} m²</strong></li>`).join('')}</ul>`;
-  takeoffSaveDialog('Add walls to project',
-    '<p>Each wall becomes a separate BOQ work item priced with the Block wall assembly.</p>' +
-    selected + numeric('plan-labor-rate', rateField.label, rate, rateField),
-    'Save walls', (fields, prices) => walls.map(wall => {
-      const estimate = calculate('blockWall', { area: wall.area, laborRate: Number(fields.laborRate) }, prices);
-      if (estimate.lines.some(line => !validAmount(line))) throw new Error('Reduce the estimate amount for ' + wall.name + ' before saving.');
-      addPlanBasis(estimate, wall);
-      return takeoffSection(wall.name, estimate);
-    }), walls.length + (walls.length === 1 ? ' wall saved to the project.' : ' walls saved as separate BOQ items.'));
-}
-
-function takeoffSaveDialog(title, body, submitLabel, createSections, savedMessage) {
   const choices = state.projects.map(project => `<option value="${project.id}">${escape(project.name)}</option>`).join('');
-  modal(title, body +
+  modal(assemblies[tool] ? 'Add assembly to project' : 'Add takeoff to project',
+    textField('section', 'Work item name', takeoffTools[tool].name) +
     (choices ? `<label class="field">Save to<select name="project"><option value="">New project</option>${choices}</select></label>` : '') +
-    `<div id="new-project-fields">${projectFields()}</div>`, submitLabel, fields => {
+    `<div id="new-project-fields">${projectFields()}</div>`, 'Save takeoff', fields => {
       if (!fields.project && !fields.name.trim()) return announce('Enter a project name.');
-      let id;
-      const saved = change(next => {
-        const project = fields.project ? next.projects.find(item => item.id === fields.project) : newProject(fields);
-        if (!project) throw new Error('This project is no longer in the workspace.');
-        project.sections.push(...createSections(fields, next.prices));
-        project.updated = date();
-        if (!fields.project) next.projects.push(project);
+      const name = fields.section.trim();
+      if (!name) return announce('Enter a work item name.');
+      const section = takeoffSection(name, value);
+      let id = fields.project;
+      const saved = id ? saveProject(id, project => project.sections.push(section)) : change(next => {
+        const project = newProject(fields);
+        project.sections.push(section);
+        next.projects.push(project);
         id = project.id;
       });
-      if (saved) { dialog.close(); go('projects', id); announce(savedMessage); }
+      if (saved) { dialog.close(); go('projects', id); announce('Takeoff saved to the project.'); }
     });
   dialog.querySelector('[name=project]')?.addEventListener('change', event => {
     const group = dialog.querySelector('#new-project-fields');
@@ -695,7 +631,6 @@ const actions = {
     app.querySelector('[data-action="tool"][aria-pressed="true"]').focus();
   },
   reset: () => {
-    if (tool === 'blockWall') assemblyMeasurement = undefined;
     for (const field of takeoffTools[tool].fields) drafts[tool][field.key] = field.value;
     render();
     app.querySelector('[data-action="reset"]').focus();
@@ -793,7 +728,6 @@ document.addEventListener('click', event => {
 
 app.addEventListener('input', event => {
   if (event.target.form?.id !== 'measure-form') return;
-  if (tool === 'blockWall' && event.target.name === 'area') assemblyMeasurement = undefined;
   drafts[tool][event.target.name] = event.target.value;
   refreshQuote();
 });

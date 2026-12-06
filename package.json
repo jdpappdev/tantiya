@@ -10,11 +10,7 @@
   "dependencies": {
     "@fontsource-variable/manrope": "5.2.8",
     "exceljs": "4.4.0",
-    "pdfjs-dist": "6.5.438",
-    "pdfmake": "0.2.20",
-    "polygon-clipping": "0.15.7"
+    "pdfmake": "0.2.20"
   },
-  "devDependencies": {
-    "esbuild": "0.27.3"
-  }
+  "devDependencies": { "esbuild": "0.27.3" }
 }

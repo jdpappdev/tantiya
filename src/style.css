@@ -254,56 +254,6 @@ dialog:has(.import-preview) { width: min(860px, calc(100% - 24px)); }
 .revision-lines-table tbody td { white-space: normal; }
 .revision-lines-table tbody td small { display: block; color: var(--muted); margin-top: 3px; }
 .revision-lines-table td:last-child { text-align: right; white-space: nowrap; }
-.plan-takeoff { display: grid; gap: 12px; }
-.plan-file, .plan-tools { padding: 15px; }
-.plan-file { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
-.plan-file-name { color: var(--slate); font-size: .85rem; overflow-wrap: anywhere; }
-.plan-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 355px); align-items: start; gap: 15px; }
-.plan-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 7px; padding: 10px; }
-.plan-toolbar span { color: var(--slate); font-size: .78rem; }
-.plan-toolbar button, .plan-modes button { min-height: 35px; padding: 6px 9px; font-size: .78rem; }
-.plan-modes button[aria-pressed="true"] { background: var(--selection); color: var(--on-navy); border-color: var(--selection-edge); }
-.plan-scroll { max-height: 68vh; min-width: 0; overflow: auto; background: var(--steel-pale); }
-.plan-sheet { position: relative; width: var(--plan-zoom, 100%); isolation: isolate; background: #fff; }
-.plan-sheet:focus-visible { outline-offset: -3px; }
-.plan-image, .plan-image canvas, .plan-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
-.plan-sheet[data-drawing] { cursor: crosshair; }
-.plan-sheet[aria-busy="true"] { cursor: wait; }
-.plan-overlay { pointer-events: none; overflow: hidden; }
-.plan-overlay polygon, .plan-overlay polyline { stroke-width: 2.5px; stroke-linejoin: round; fill: none; }
-.plan-overlay .wall-outline { stroke: #576784; fill: #93a7c22c; }
-.plan-overlay .opening-outline { stroke: #4c6b82; fill: #729caa40; }
-.plan-overlay .wall-outline.active-outline { stroke: #9b5600; fill: #f4aa2836; }
-.plan-overlay .opening-outline.active-outline { stroke: #135b74; fill: #2b9cc35c; }
-.plan-overlay .pending-outline { stroke: #011642; stroke-dasharray: 6 4; }
-.plan-overlay .scale-outline { stroke: #165d79; }
-.plan-overlay circle { fill: #011642; stroke: #fff; stroke-width: 1.3px; }
-.plan-overlay .plan-cursor { fill: #f4aa28; stroke: #011642; stroke-width: 2px; }
-.plan-tools { display: grid; gap: 11px; }
-.plan-tools p, #plan-keyboard { font-size: .82rem; color: var(--muted); }
-.plan-tools .plan-trace-error, .plan-file-error { color: var(--danger); }
-#plan-keyboard { padding: 8px 10px; }
-.plan-calibrate { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
-.plan-walls h3 { margin: 0 0 6px; font-size: .85rem; }
-.plan-wall-list, .plan-save-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.plan-wall-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 5px; padding: 4px 7px 4px 4px; }
-.plan-wall-row[data-active] { background: var(--amber-pale); border-color: var(--badge-edge); }
-.plan-wall-checkbox { display: grid; place-items: center; cursor: pointer; min-width: 32px; min-height: 32px; }
-.plan-wall-checkbox input { margin: 0; width: 16px; height: 16px; accent-color: var(--slate); }
-.plan-wall-select { text-align: left; overflow-wrap: anywhere; }
-.plan-wall-area, .plan-save-list strong { white-space: nowrap; font-size: .83rem; font-variant-numeric: tabular-nums; }
-.plan-wall-area { text-align: right; }
-.plan-wall-area small { display: block; color: var(--muted); font-size: .7rem; }
-.plan-save-list li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.plan-totals { margin: 0; padding: 8px 12px; border-radius: 6px; background: var(--steel-pale); }
-.plan-totals div { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; font-size: .87rem; }
-.plan-totals dd { margin: 0; font-variant-numeric: tabular-nums; }
-.plan-totals div:last-child { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; font-weight: 800; }
-.plan-basis { overflow-wrap: anywhere; }
-@media (max-width: 1080px) {
-  .plan-workspace { grid-template-columns: minmax(0, 1fr); }
-  .plan-scroll { max-height: 55vh; }
-}
 @media (max-width: 470px) {
   .revision-controls, .quote-fields { grid-template-columns: minmax(0, 1fr); }
 }
