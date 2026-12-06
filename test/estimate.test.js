@@ -9,6 +9,7 @@ const samples = {
   masonry: { quantities: [394], amount: 8668 },
   steel: { quantities: [67.2], amount: 3628.8 },
   tile: { quantities: [62, 4], amount: 7716 },
+  ceiling: { quantities: [8, 14, 5, 7, 22, 55, 5, 1, 20], amount: 16455 },
   paint: { quantities: [5], amount: 1025 },
   roof: { quantities: [32], amount: 15360 },
   wire: { quantities: [83], amount: 1494 },
@@ -35,6 +36,128 @@ test('openings cannot consume the entire gross wall area', () => {
   }
 });
 
+test('decimal dimensions reject an opening that consumes the entire wall', () => {
+  const dimensions = { length: 0.1, height: 0.2, openings: 0.02 };
+  for (const id of ['masonry', 'paint']) {
+    const estimate = { ...values(id), ...dimensions };
+    assert.throws(() => calculate(id, estimate, {}), { field: 'openings', message: /gross wall area of 0.02 m²/ });
+    assert(calculate(id, { ...estimate, openings: 0.019 }, {}).value > 0);
+  }
+});
+
+test('invalid calculator inputs identify the field and accepted format', () => {
+  assert.throws(() => calculate('wire', { ...values('wire'), length: NaN }), { field: 'length', message: /route length/ });
+  assert.throws(() => calculate('paint', { ...values('paint'), coats: 1.5 }), { field: 'coats', message: /whole number/ });
+  assert.throws(() => calculate('blockWall', { area: 10, laborRate: 850.001 }), { field: 'laborRate', message: /two decimal places/ });
+  assert.throws(() => calculate('masonry', { ...values('masonry'), block: 'other' }), { field: 'block', message: /block thickness/ });
+});
+
+test('order rounding handles exact increments and real excess separately', () => {
+  const wire = { ...values('wire'), count: 1, waste: 0, length: 10 };
+  assert.equal(calculate('wire', wire).lines[0].qty, 10);
+  assert.equal(calculate('wire', { ...wire, length: 10.0000000000001 }).lines[0].qty, 11);
+  const slab = calculate('slab', values('slab')).lines[0].quantityBasis;
+  assert.equal(slab.base, 3);
+  assert.equal(slab.allowance, 5);
+  assert.equal(slab.increment, 0.01);
+  assert.equal(slab.qty, 3.15);
+  const roof = calculate('roof', { ...values('roof'), waste: 10 });
+  assert.equal(roof.value, 9);
+  assert.equal(roof.lines[0].qty, 36);
+  assert.match(roof.lines[0].quantityBasis.note, /8 sheets before waste.*9 sheets/);
+});
+
+test('ceiling boards use the selected sheet dimensions and round up after waste', () => {
+  const inputs = { ...values('ceiling'), scope: 'boards', length: 4.8, width: 2.4, waste: 0 };
+  const exact = calculate('ceiling', inputs);
+  assert.equal(exact.value, 11.52);
+  assert.equal(exact.lines[0].qty, 4);
+  const repriced = calculate('ceiling', { ...inputs, boardLength: 1200, waste: 10 }, {
+    ceilingBoard: { rate: 425, note: 'Ceiling supplier', date: '2026-12-06' },
+  });
+  const [line] = repriced.lines;
+  assert.equal(line.quantityBasis.base, 8);
+  assert.equal(line.quantityBasis.withAllowance, 8.8);
+  assert.equal(line.qty, 9);
+  assert.equal(total(repriced.lines), 3825);
+  assert.match(line.source, /Ceiling supplier/);
+  assert.throws(() => calculate('ceiling', { ...inputs, boardWidth: 0 }), { field: 'boardWidth' });
+});
+
+test('full ceiling separates materials from labor and recalculates the framing grid', () => {
+  const inputs = { ...values('ceiling'), board: 'ceilingFiberCement', furringSpacing: 500, waste: 0, laborRate: 300 };
+  const quote = calculate('ceiling', inputs);
+  assert.deepEqual(quote.lines.map(line => line.qty), [7, 10, 4, 6, 20, 40, 4, 1, 20]);
+  const costs = Object.fromEntries(projectCosting({ sections: [quote] }).rows);
+  assert.equal(costs.Materials, 774500);
+  assert.equal(costs.Labor, 600000);
+  assert.match(quote.method, /Furring runs along the room length/);
+  assert.throws(() => calculate('ceiling', { ...inputs, hangerSpacing: 0 }), { field: 'hangerSpacing' });
+  const boards = calculate('ceiling', { ...inputs, scope: 'boards', hangerSpacing: 0 });
+  assert.deepEqual(boards.lines.map(line => line.name), ['Fiber cement ceiling board']);
+  assert.doesNotMatch(boards.inputs, /Hanger spacing|Installation labor/);
+});
+
+test('tiling detail converts joint volume to grout bags and prices labor by floor area', () => {
+  const quote = calculate('tile', { ...values('tile'), scope: 'full' });
+  assert.deepEqual(quote.lines.map(line => [line.name, line.qty]), [
+    ['Ceramic floor tile', 62], ['Tile adhesive, 25 kg', 4], ['Tile grout', 2], ['Tile installation labor', 20],
+  ]);
+  assert.equal(total(quote.lines), 14506);
+  assert.match(quote.lines[2].quantityBasis.note, /2 kg per bag/);
+});
+
+test('paint packages use their own coverage and omit optional materials when set to zero', () => {
+  const inputs = { ...values('paint'), scope: 'full', length: 5, height: 4 };
+  const full = calculate('paint', inputs);
+  assert.deepEqual(full.lines.map(line => line.qty), [2, 1, 2, 20]);
+  assert.equal(total(full.lines), 6000);
+  const topcoat = calculate('paint', { ...inputs, primerCoats: 0, primerCoverage: NaN, skimCoverage: 0, skimPack: NaN, topcoatPack: 5 });
+  assert.deepEqual(topcoat.lines.map(line => [line.name, line.qty]),
+    [['Water-based topcoat', 1], ['Surface preparation and painting labor', 20]]);
+});
+
+test('roof accessories use the entered joint and flashing runs, with labor on the slope area', () => {
+  const inputs = { ...values('roof'), scope: 'full' };
+  const full = calculate('roof', inputs);
+  assert.deepEqual(full.lines.map(line => line.qty), [32, 4, 2, 4, 32]);
+  assert.equal(total(full.lines), 29070);
+  const noAccessories = calculate('roof', { ...inputs, roofScrewDensity: 0, sealantLength: 0, sealantCoverage: NaN, flashingLength: 0 });
+  assert.deepEqual(noAccessories.lines.map(line => line.qty), [32, 32]);
+});
+
+test('wall detail keeps mortar and plaster separate and buys reinforcement from cut lengths', () => {
+  const inputs = { ...values('masonry'), scope: 'full', length: 6, height: 4, openings: 4,
+    plasterFaces: 2, reinforcementLength: 12, wallTieWire: 1 };
+  const quote = calculate('masonry', inputs);
+  assert.deepEqual(quote.lines.map(line => line.qty), [263, 4, 0.42, 6, 0.51, 40, 7.78, 1.05, 20]);
+  assert.equal(total(quote.lines), 20885.12);
+  assert.deepEqual(quote.lines.filter(line => line.costType === 'Labor').map(line => line.qty), [40, 20]);
+  const noAdditions = calculate('masonry', { ...inputs, plasterFaces: 0, reinforcementLength: 0, wallTieWire: 0 });
+  assert.deepEqual(noAdditions.lines.map(line => line.qty), [263, 4, 0.42, 20]);
+});
+
+test('repeated slabs apply waste to the combined ready-mix volume or site-mix materials', () => {
+  const inputs = { ...values('slab'), count: 2 };
+  const readyMix = calculate('slab', inputs);
+  assert.equal(readyMix.value, 6);
+  assert.equal(readyMix.lines[0].qty, 6.3);
+  const siteMix = calculate('slab', { ...inputs, scope: 'full' });
+  assert.deepEqual(siteMix.lines.map(line => line.qty), [51, 3.15, 5.04]);
+  assert.equal(total(siteMix.lines), 27825);
+});
+
+test('rebar stock mode counts whole cuts per bar and prices full stock weight', () => {
+  const inputs = { ...values('steel'), scope: 'stock' };
+  const quote = calculate('steel', inputs);
+  assert.equal(quote.value, 9);
+  assert.equal(quote.lines[0].qty, 48);
+  assert.match(quote.method, /Order 9 stock bars/);
+  const longCuts = calculate('steel', { ...inputs, pieceCount: 9, cutLength: 3.4, waste: 0 });
+  assert.equal(longCuts.value, 9);
+  assert.throws(() => calculate('steel', { ...inputs, cutLength: 6.1 }), { field: 'cutLength', message: /stock bar length/ });
+});
+
 test('new quotes use the local rate while previous lines keep their saved rate', () => {
   const prices = {};
   const inputs = values('masonry');
@@ -54,7 +177,7 @@ test('block wall assembly scales its material and labor quantities and records i
   assert.equal(costing.Labor, 95625);
   assert.equal(total(quote.lines), 2691.25);
   assert.match(quote.method, /Mortar sand 0.02 m³/);
-  assert.throws(() => calculate('blockWall', { area: 0, laborRate: 850 }, {}), /positive net wall area/);
+  assert.throws(() => calculate('blockWall', { area: 0, laborRate: 850 }, {}), { field: 'area', message: /0.01 to 10,000 m²/ });
 });
 
 test('a new block wall assembly uses current material rates and leaves the saved takeoff intact', () => {

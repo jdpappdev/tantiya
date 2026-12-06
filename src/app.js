@@ -1,5 +1,5 @@
 import { costType, costTypes, projectCosting } from './costing.js';
-import { assemblies, assemblyAllowance, calculators, takeoffTools, calculate, cents, date, number, php, priceFor, starterPrices, starterSource, total, uid } from './estimate.js';
+import { assemblies, assemblyAllowance, calculatorFields, calculators, takeoffTools, calculate, cents, date, isUsedField, number, php, priceFor, starterPrices, starterSource, total, uid } from './estimate.js';
 import { load, save, readBackup, mergeBackup } from './storage.js';
 import { createClientQuotePdf, download, exportExcel, exportPdf } from './exports.js';
 import { quoteLimits, validQuoteDetails } from './client-quote.js';
@@ -110,25 +110,32 @@ function render() {
   if (page === 'calculator') refreshQuote();
 }
 
-function numeric(id, label, value, { key = id, unit = '', min = 0, max = 1e9, step = 'any' } = {}) {
+function numeric(id, label, value, { key = id, unit = '', min = 0, max = 1e9, step = 'any', describedBy = '' } = {}) {
   return `<label class="field" for="${id}"><span>${label}</span><span class="input-wrap">
     <input id="${id}" name="${key}" type="number" inputmode="${step === 1 ? 'numeric' : 'decimal'}"
-      value="${escape(value)}" required min="${min}" max="${max}" step="${step}">
+      value="${escape(value)}" required min="${min}" max="${max}" step="${step}"${describedBy ? ` aria-describedby="${describedBy}"` : ''}>
     ${unit ? `<span class="unit">${unit}</span>` : ''}</span></label>`;
 }
 
 function fieldHtml(field, value) {
   const id = 'dimension-' + field.key;
-  if (field.options) {
-    return `<label class="field" for="${id}"><span>${field.label}</span><select name="${field.key}" id="${id}">
-      ${field.options.map(([key, label]) => `<option value="${key}" ${key === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`;
-  }
-  return numeric(id, field.label, value, { ...field, step: field.step ?? (['coats', 'count'].includes(field.key) ? 1 : 'any') });
+  const describedBy = (field.hint ? id + '-hint ' : '') + id + '-feedback';
+  const control = field.options
+    ? `<label class="field" for="${id}"><span>${field.label}</span><select name="${field.key}" id="${id}" aria-describedby="${describedBy}">
+      ${field.options.map(([key, label]) => `<option value="${key}" ${key === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`
+    : numeric(id, field.label, value, { ...field, describedBy });
+  return `<div class="measure-field${field.key === 'scope' ? ' measure-scope' : ''}">${control}
+    ${field.hint ? `<small class="input-hint" id="${id}-hint">${field.hint}</small>` : ''}
+    <small class="input-feedback" id="${id}-feedback" hidden></small></div>`;
 }
 
 function calculator() {
   const calc = takeoffTools[tool];
   const assembly = assemblies[tool];
+  const values = drafts[tool];
+  const fields = calculatorFields(calc, values);
+  const renderFields = group => group.map(field => fieldHtml(field, values[field.key])).join('');
+  const detailed = fields.filter(field => field.detailed);
   const picker = (tools, label) => `<div role="group" aria-label="${label}">${Object.entries(tools).map(([id, item]) =>
     `<button type="button" data-action="tool" data-value="${id}" aria-pressed="${id === tool}">${item.name}</button>`).join('')}</div>`;
   const recipe = assembly ? `<section class="assembly-recipe" aria-label="Allowances per square metre">
@@ -144,20 +151,40 @@ function calculator() {
       <section class="panel measure" aria-labelledby="measure-title">
         <div class="panel-heading"><div><p class="eyebrow">${calc.trade}</p><h2 id="measure-title">${calc.name}</h2><p>${calc.desc}</p></div>
           <span class="tag">${assembly ? 'Per m²' : 'Metric'}</span></div>
-        ${assembly ? '' : '<div class="blueprint"><canvas width="560" height="245" aria-hidden="true"></canvas><span>QUANTITY SKETCH</span></div>'}
         <form id="measure-form" aria-labelledby="measure-title"><div class="form-grid">
-          ${calc.fields.map(field => fieldHtml(field, drafts[tool][field.key])).join('')}
-        </div><div class="measure-actions">${button('Reset inputs', 'reset', '', 'text-button')}</div></form>
+          ${renderFields(fields.filter(field => !field.detailed))}
+        </div>
+        ${detailed.length ? `<details class="calculator-settings"><summary>${calc.settings}</summary>
+          <p>${calc.settingsHint}</p>
+          <div class="form-grid">${renderFields(detailed)}</div></details>` : ''}
+        <div class="measure-actions">${button('Reset inputs', 'reset', '', 'text-button')}</div></form>
+        ${assembly ? '' : '<div class="blueprint"><canvas width="560" height="245" aria-hidden="true"></canvas><span>QUANTITY SKETCH</span></div>'}
         ${recipe}
       </section>
       <section class="panel result" aria-labelledby="result-title">
         <div class="panel-heading"><div><p class="eyebrow">${assembly ? 'WORK ASSEMBLY' : 'MATERIAL TAKEOFF'}</p><h2 id="result-title">Estimate</h2></div></div>
         <div id="estimate-result"></div><span id="estimate-status" class="sr-only" role="status"></span>
+        <details id="quantity-breakdown" class="quantity-breakdown">
+          <summary>How quantities were calculated</summary><ul></ul>
+        </details>
         ${button(assembly ? 'Add assembly to project' : '＋ Add to project', 'add', '', 'primary wide')}
         <p class="rate-link">Review unit rates in the ${button('price book', 'page', 'prices', 'inline-button')}.</p>
       </section>
     </div>
-    <div class="method"><strong>Estimate basis</strong><span>${calc.method}</span></div>`;
+    <div class="method"><strong>Estimate basis</strong><span id="estimate-method">${calc.method}</span></div>`;
+}
+
+function quantityBreakdown(lines) {
+  const measure = (value, unit) => (value > 0 && value < 0.0001 ? '&lt;0.0001' : number(value, 4)) + ' ' + escape(unit);
+  return lines.map(line => {
+    const { base, withAllowance, allowance, increment, note } = line.quantityBasis;
+    const quantity = value => measure(value, line.unit);
+    const adjustment = allowance ? ` · With ${number(allowance, 6)}% waste <b>${quantity(withAllowance)}</b>` : '';
+    return `<li><strong>${escape(line.name)}</strong>
+      ${note ? `<p>${escape(note)}</p>` : ''}
+      <p>${allowance ? 'Base quantity' : 'Before rounding'} <b>${quantity(base)}</b>${adjustment}</p>
+      <p>Round up in steps of ${quantity(increment)} · Order <b>${quantity(line.qty)}</b></p></li>`;
+  }).join('');
 }
 
 function refreshQuote() {
@@ -165,27 +192,57 @@ function refreshQuote() {
   const values = Object.fromEntries(Array.from(form.elements)
     .filter(input => input.name)
     .map(input => [input.name, input.type === 'number' ? input.valueAsNumber : input.value]));
+  for (const field of calculatorFields(takeoffTools[tool], values)) {
+    if (field.quantityKey) form.elements.namedItem(field.key).disabled = !isUsedField(field, values);
+  }
   const assembly = assemblies[tool];
   if (!assembly) drawSketch(document.querySelector('canvas'), calculators[tool].sketch, values, isDark());
   const output = document.querySelector('#estimate-result');
   const add = document.querySelector('[data-action="add"]');
+  const breakdown = document.querySelector('#quantity-breakdown');
+  const previous = form.querySelector('[aria-invalid="true"]');
+  if (previous) {
+    previous.removeAttribute('aria-invalid');
+    const feedback = document.getElementById(previous.id + '-feedback');
+    feedback.hidden = true;
+    feedback.textContent = '';
+  }
   try {
-    if (!form.matches(':valid')) throw new Error('Enter values within the allowed ranges to see an estimate.');
     quote = calculate(tool, values, state.prices);
     if (quote.lines.some(line => !validAmount(line))) throw new Error('Use smaller dimensions or divide the takeoff into separate work items.');
-    output.innerHTML = `<div class="estimate-total"><span>${assembly ? 'ESTIMATED DIRECT COST' : 'ESTIMATED MATERIAL COST'}</span><strong>${php(total(quote.lines))}</strong>
-      <span class="net">${quote.label} <b>${number(quote.value, 4)} ${quote.unit}</b></span></div>
-      ${tableRegion(assembly ? 'Assembly takeoff' : 'Material takeoff', `<table><thead><tr>${[assembly ? 'Component' : 'Material', assembly ? 'Quantity' : 'Order qty', 'Amount'].map(column).join('')}</tr></thead>
+    if (!assembly) document.querySelector('#estimate-method').textContent = quote.method;
+    const labor = quote.lines.filter(line => line.costType === 'Labor');
+    const materials = quote.lines.filter(line => costType(line) === 'Materials');
+    const mixedCosts = assembly || labor.length > 0;
+    const tableLabel = assembly ? 'Assembly takeoff' : mixedCosts ? 'Material and labor takeoff' : 'Material takeoff';
+    const split = labor.length ? `<span class="net">Materials <b>${php(total(materials))}</b></span>
+      <span class="net">Labor <b>${php(total(labor))}</b></span>` : '';
+    output.innerHTML = `<div class="estimate-total"><span>${labor.length ? 'ESTIMATED DIRECT COST' : 'ESTIMATED MATERIAL COST'}</span><strong>${php(total(quote.lines))}</strong>
+      <span class="net">${quote.label} <b>${number(quote.value, 4)} ${quote.unit}</b></span>${split}</div>
+      ${tableRegion(tableLabel, `<table><thead><tr>${[mixedCosts ? 'Component' : 'Material', mixedCosts ? 'Quantity' : 'Order qty', 'Amount'].map(column).join('')}</tr></thead>
         <tbody>${quote.lines.map(line => {
           const rateLabel = line.costType === 'Labor' ? 'Labor allowance' : (line.source.startsWith('Local') ? 'Local rate' : 'Starter rate');
           return `<tr><th scope="row">${escape(line.name)}<small>${php(line.rate)} / ${line.unit} · ${rateLabel}</small></th>
             <td>${number(line.qty, 4)} ${line.unit}</td><td>${php(cents(line) / 100)}</td></tr>`;
         }).join('')}</tbody></table>`)}`;
+    breakdown.hidden = false;
+    breakdown.querySelector('ul').innerHTML = quantityBreakdown(quote.lines);
     add.disabled = false;
   } catch (error) {
     quote = undefined;
     add.disabled = true;
-    output.innerHTML = `<p class="notice" role="status">${escape(error.message)}</p>`;
+    breakdown.hidden = true;
+    document.querySelector('#estimate-status').textContent = '';
+    const input = form.elements.namedItem(error.field ?? '');
+    if (input) {
+      input.setAttribute('aria-invalid', 'true');
+      const feedback = document.getElementById(input.id + '-feedback');
+      feedback.hidden = false;
+      feedback.textContent = error.message;
+      const settings = input.closest('details');
+      if (settings) settings.open = true;
+    }
+    output.innerHTML = `<p class="notice" role="status">${input ? 'Check the highlighted input to see an estimate.' : escape(error.message)}</p>`;
   }
 }
 
@@ -217,7 +274,8 @@ app.addEventListener('change', event => {
     return;
   }
   if (event.target.form?.id === 'measure-form' && quote) {
-    document.querySelector('#estimate-status').textContent = (assemblies[tool] ? 'Estimated direct cost ' : 'Estimated materials ') + php(total(quote.lines));
+    const includesLabor = quote.lines.some(line => line.costType === 'Labor');
+    document.querySelector('#estimate-status').textContent = (includesLabor ? 'Estimated direct cost ' : 'Estimated materials ') + php(total(quote.lines));
   }
 });
 
@@ -441,7 +499,7 @@ function newProject(fields) {
 
 function takeoffSection(name, quote) {
   return { id: uid(), name, inputs: quote.inputs, method: quote.method,
-    lines: quote.lines.map(line => ({ ...line, id: uid() })) };
+    lines: quote.lines.map(({ quantityBasis, ...line }) => ({ ...line, id: uid() })) };
 }
 
 function openSampleProject() {
@@ -729,6 +787,11 @@ document.addEventListener('click', event => {
 app.addEventListener('input', event => {
   if (event.target.form?.id !== 'measure-form') return;
   drafts[tool][event.target.name] = event.target.value;
+  if (event.target.name === 'scope') {
+    render();
+    app.querySelector('#dimension-scope').focus();
+    return;
+  }
   refreshQuote();
 });
 

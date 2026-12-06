@@ -9,8 +9,25 @@ export const starterPrices = [
   ['rebar', 'Deformed reinforcing bar', 'Steel', 'kg', 54],
   ['tile', 'Ceramic floor tile', 'Finishes', 'pc', 98],
   ['adhesive', 'Tile adhesive, 25 kg', 'Finishes', 'bag', 410],
+  ['tileGrout', 'Tile grout', 'Finishes', 'bag', 145],
+  ['tieWire', 'Tie wire', 'Steel', 'kg', 80],
+  ['ceilingBoard', 'Gypsum ceiling board', 'Ceilings', 'pc', 500],
+  ['ceilingFiberCement', 'Fiber cement ceiling board', 'Ceilings', 'pc', 475],
+  ['ceilingFurring', 'Ceiling metal furring', 'Ceilings', 'pc', 115],
+  ['ceilingCarrying', 'Ceiling carrying channel', 'Ceilings', 'pc', 155],
+  ['ceilingAngle', 'Ceiling perimeter angle', 'Ceilings', 'pc', 80],
+  ['ceilingHanger', 'Ceiling hanger assembly', 'Ceilings', 'pc', 45],
+  ['ceilingClip', 'Ceiling channel clip', 'Ceilings', 'pc', 6],
+  ['ceilingScrews', 'Ceiling board screws, 100 pcs', 'Ceilings', 'pack', 160],
+  ['ceilingJointing', 'Ceiling tape and filler set', 'Ceilings', 'set', 390],
   ['paint', 'Water-based finishing paint', 'Finishes', 'L', 205],
+  ['paintTopcoat', 'Water-based topcoat', 'Finishes', 'can', 820],
+  ['paintPrimer', 'Water-based primer', 'Finishes', 'can', 620],
+  ['skimCoat', 'Skim coat powder', 'Finishes', 'bag', 420],
   ['roof', 'Long-span roofing sheet', 'Roofing', 'lm', 480],
+  ['roofScrews', 'Roofing screws, 100 pcs', 'Roofing', 'pack', 280],
+  ['roofSealant', 'Roof sealant', 'Roofing', 'tube', 235],
+  ['roofFlashing', 'Roof flashing', 'Roofing', 'pc', 390],
   ['wire', 'THHN copper wire, 2.0 mm²', 'Electrical', 'm', 18],
   ['pipe', 'PVC pipe, 50 mm', 'Plumbing', 'length', 240],
 ].map(([id, name, trade, unit, rate]) => ({ id, name, trade, unit, rate }));
@@ -22,7 +39,14 @@ export const php = value => '₱' + numberMoney.format(value);
 const numberMoney = new Intl.NumberFormat('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fixed = (n, digits) => Number(n.toFixed(digits));
 const adjusted = (quantity, waste) => quantity * (1 + waste / 100);
-const up = (value, increment = 1) => fixed(Math.ceil(Number((value / increment).toPrecision(13))) * increment, 4);
+function up(value, increment) {
+  const units = value / increment;
+  const nearest = Math.round(units);
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(units)) * 4;
+  // Treat floating-point noise at a positive whole increment as an exact match.
+  const order = nearest > 0 && Math.abs(units - nearest) <= tolerance ? nearest : Math.ceil(units);
+  return fixed(order * increment, 4);
+}
 export function cents(line) {
   const quantity = BigInt(Math.round(line.qty * 10000));
   const rateInCents = BigInt(Math.round(line.rate * 100));
@@ -41,81 +65,317 @@ const field = (key, label, unit, value, min = 0.001, max = 1000) => ({ key, labe
 const waste = value => field('waste', 'Waste allowance', '%', value, 0, 100);
 const length = (value = 5) => field('length', 'Length', 'm', value);
 const width = (value = 4) => field('width', 'Width', 'm', value);
-const opening = field('openings', 'Openings', 'm²', 0, 0, 1000000);
+const panelArea = (lengthMm, widthMm) => lengthMm * widthMm / 1000000;
+const wallFields = (wallWidth, height) => [
+  field('length', 'Wall width', 'm', wallWidth),
+  field('height', 'Wall height', 'm', height),
+  { ...field('openings', 'Total opening area', 'm²', 0, 0, 1000000), hint: 'Add the areas of doors and windows.' },
+];
+const routeLength = value => field('length', 'Route length', 'm', value);
+const orderQuantity = (id, base, increment = 1, allowance = 0, note = '', name) => ({ id, base, increment, allowance, note, name });
+const detailField = (key, label, unit, value, min, max, step) => ({
+  ...field(key, label, unit, value, min, max), step, scope: 'full', detailed: true,
+});
+const scopeField = (simple, detailed) => ({
+  key: 'scope', label: 'Estimate scope', value: 'basic', options: [['basic', simple], ['full', detailed]],
+});
+const withQuantity = (field, quantityKey) => ({ ...field, quantityKey });
+const laborField = (key, label, value) => detailField(key, label, 'PHP/m²', value, 0, 1e9, 0.01);
+const barWeight = diameter => diameter ** 2 / 162;
+const inputError = (field, message) => Object.assign(new Error(message), { field });
+
+function netWallArea(values) {
+  const gross = values.length * values.height;
+  const area = gross - values.openings;
+  if (area <= gross * Number.EPSILON * 2) {
+    throw inputError('openings', 'Total opening area must be smaller than the gross wall area of ' + number(gross, 6) + ' m².');
+  }
+  return area;
+}
+
+function orderDetails({ base, increment, allowance, note = '' }) {
+  const withAllowance = adjusted(base, allowance);
+  return { base, withAllowance, allowance, increment, qty: up(withAllowance, increment), note };
+}
+
+function laborOrder(name, trade, area, rate) {
+  return { ...orderQuantity(null, area, 0.0001), item: {
+    name, trade, costType: 'Labor', unit: 'm²', rate, source: 'Labor rate entered for this estimate',
+  } };
+}
+
+function masonryOrders(values, area, blocks) {
+  const orders = [
+    blocks,
+    orderQuantity('cement', area * values.mortarCement, 1, values.waste, 'Laying mortar cement.', 'Mortar cement, 40 kg'),
+    orderQuantity('sand', area * values.mortarSand, 0.01, values.waste, 'Laying mortar sand.', 'Mortar sand'),
+  ];
+  if (values.plasterFaces) {
+    const faceArea = area * values.plasterFaces;
+    const volume = faceArea * values.plasterDepth / 1000;
+    orders.push(
+      orderQuantity('cement', volume * values.plasterCement, 1, values.waste, 'Plaster cement for the selected wall faces.', 'Plaster cement, 40 kg'),
+      orderQuantity('sand', volume * values.plasterSand, 0.01, values.waste, 'Plaster sand for the selected wall faces.', 'Plaster sand'),
+      laborOrder('Wall plastering labor', 'Masonry', faceArea, values.plasterLaborRate),
+    );
+  }
+  if (values.reinforcementLength) {
+    orders.push(orderQuantity('rebar', values.reinforcementLength * barWeight(values.reinforcementDiameter), 0.01, values.waste,
+      'Uses reinforcement cut length and diameter from the drawings.', `${number(values.reinforcementDiameter, 2)} mm wall reinforcement`));
+  }
+  if (values.wallTieWire) orders.push(orderQuantity('tieWire', values.wallTieWire, 0.01, values.waste));
+  orders.push(laborOrder('Block laying labor', 'Masonry', area, values.masonryLaborRate));
+  return orders;
+}
+
+function ceilingQuantities(values, area) {
+  const boardArea = panelArea(values.boardLength, values.boardWidth);
+  const board = orderQuantity(values.board, area / boardArea, 1, values.waste,
+    `Each board covers ${number(boardArea, 6)} m² before cuts.`);
+  if (values.scope === 'boards') return [board];
+
+  const { length, width, furringSpacing, carryingSpacing, hangerSpacing, waste: allowance } = values;
+  const furringRows = up(width * 1000 / furringSpacing, 1);
+  const carryingRows = up(length * 1000 / carryingSpacing, 1);
+  const hangersPerRow = up(width * 1000 / hangerSpacing, 1);
+  const stock = (id, runs, runLength, stockLength) => orderQuantity(id, runs * runLength / stockLength, 1, allowance,
+    `${number(runs)} runs × ${number(runLength, 4)} m, divided by ${number(stockLength, 4)} m per stock piece.`);
+  const perimeter = 2 * (length + width);
+
+  return [
+    board,
+    stock('ceilingFurring', furringRows, length, values.furringStock),
+    stock('ceilingCarrying', carryingRows, width, values.carryingStock),
+    orderQuantity('ceilingAngle', perimeter / values.angleStock, 1, allowance,
+      `${number(perimeter, 4)} m perimeter, divided by ${number(values.angleStock, 4)} m per stock piece.`),
+    orderQuantity('ceilingHanger', carryingRows * hangersPerRow, 1, allowance,
+      `${number(carryingRows)} carrying channels × ${number(hangersPerRow)} hanger positions per channel.`),
+    orderQuantity('ceilingClip', furringRows * carryingRows, 1, allowance,
+      `${number(furringRows)} furring runs × ${number(carryingRows)} carrying runs at one clip per crossing.`),
+    orderQuantity('ceilingScrews', area * values.screwDensity / 100, 1, allowance,
+      `${number(values.screwDensity)} screws per m², ordered in packs of 100.`),
+    orderQuantity('ceilingJointing', area / values.jointCoverage, 1, allowance,
+      `One tape and filler set covers ${number(values.jointCoverage, 4)} m² for this estimate.`),
+    laborOrder('Ceiling installation labor', 'Ceilings', area, values.laborRate),
+  ];
+}
 
 export const calculators = {
   slab: {
-    name: 'Concrete slab', trade: 'Concrete', desc: 'Measure a slab and estimate the ready-mix order.',
-    sketch: 'slab', fields: [length(6), width(), field('depth', 'Thickness', 'mm', 125, 1), waste(5)],
-    method: 'Length × width × thickness, plus waste. Order quantity rounds up to 0.01 m³.',
-    get: v => ['Net concrete volume', v.length * v.width * v.depth / 1000, 'm³',
-      [['concrete', up(adjusted(v.length * v.width * v.depth / 1000, v.waste), 0.01)]]],
+    name: 'Concrete slab', trade: 'Concrete', desc: 'Estimate ready-mix or site-mix materials for one or more identical slabs.',
+    sketch: 'slab', legacyDefaults: { count: 1 }, settings: 'Site-mix allowances per m³',
+    fields: [
+      scopeField('Ready-mix concrete', 'Mix on site'), length(6), width(), field('depth', 'Thickness', 'mm', 125, 1),
+      { ...field('count', 'Number of identical slabs', '', 1, 1, 10000), step: 1 }, waste(5),
+      detailField('mixCement', 'Cement bags per m³', 'bag', 8, 0.01, 100),
+      detailField('mixSand', 'Sand per m³', 'm³', 0.5, 0.001, 10),
+      detailField('mixGravel', 'Gravel per m³', 'm³', 0.8, 0.001, 10),
+    ],
+    settingsHint: 'Enter the material yield from your specified mix. Starter values are illustrative allowances.',
+    method: 'Length × width × thickness × slab count gives concrete volume.',
+    get(v) {
+      const volume = v.length * v.width * v.depth / 1000 * v.count;
+      if (v.scope === 'full') {
+        return ['Net concrete volume', volume, 'm³', [
+          orderQuantity('cement', volume * v.mixCement, 1, v.waste, 'Cement bags based on the entered site-mix yield.'),
+          orderQuantity('sand', volume * v.mixSand, 0.01, v.waste),
+          orderQuantity('gravel', volume * v.mixGravel, 0.01, v.waste),
+        ], ' Site-mix material quantities use the entered yield per m³ and apply waste before order rounding.'];
+      }
+      return ['Net concrete volume', volume, 'm³', [orderQuantity('concrete', volume, 0.01, v.waste)],
+        ' Ready-mix volume includes waste and rounds up to 0.01 m³.'];
+    },
   },
   masonry: {
-    name: 'Block wall', trade: 'Masonry', desc: 'Estimate hollow blocks from net wall area.',
-    sketch: 'wall', fields: [length(10), field('height', 'Wall height', 'm', 3), opening,
-      { key: 'block', label: 'Block thickness', value: 'block4', options: [['block4', '4 inches'], ['block6', '6 inches']] }, waste(5)],
-    method: 'Net wall area ÷ a nominal 400 × 200 mm block module. Block count rounds up. Add mortar, reinforcement and rendering as separate lines.',
+    name: 'Block wall', trade: 'Masonry', desc: 'Count hollow blocks or estimate the wall with mortar, optional plaster, and reinforcement.',
+    sketch: 'wall', settings: 'Mortar, plaster, reinforcement, and labor',
+    settingsHint: 'Use mortar and plaster yields for the specified mix. Enter reinforcement cut lengths from the drawings, including laps and hooks.',
+    fields: [scopeField('Blocks only', 'Detailed wall estimate'), ...wallFields(10, 3),
+      { key: 'block', label: 'Block thickness', value: 'block4', options: [['block4', '4 inches'], ['block6', '6 inches']] }, waste(5),
+      detailField('mortarCement', 'Mortar cement per m²', 'bag', 0.15, 0.001, 10),
+      detailField('mortarSand', 'Mortar sand per m²', 'm³', 0.02, 0.001, 1),
+      detailField('plasterFaces', 'Faces to plaster (0 to omit)', '', 1, 0, 2, 1),
+      withQuantity(detailField('plasterDepth', 'Plaster thickness per face', 'mm', 12, 1, 100), 'plasterFaces'),
+      withQuantity(detailField('plasterCement', 'Plaster cement per m³', 'bag', 10, 0.01, 100), 'plasterFaces'),
+      withQuantity(detailField('plasterSand', 'Plaster sand per m³', 'm³', 1, 0.001, 10), 'plasterFaces'),
+      detailField('reinforcementLength', 'Total rebar cut length (0 to omit)', 'm', 0, 0, 100000),
+      withQuantity(detailField('reinforcementDiameter', 'Rebar diameter', 'mm', 10, 6, 50), 'reinforcementLength'),
+      detailField('wallTieWire', 'Tie wire allowance (0 to omit)', 'kg', 0, 0, 1000),
+      laborField('masonryLaborRate', 'Block laying labor rate', 260),
+      withQuantity(laborField('plasterLaborRate', 'Plastering labor rate per face', 130), 'plasterFaces'),
+    ],
+    method: 'Net wall area ÷ a nominal 400 × 200 mm block module. Block count includes waste and rounds up.',
     get(v) {
-      const area = v.length * v.height - v.openings;
-      if (area <= 0) throw new Error('Openings must be smaller than the gross wall area.');
-      return ['Net wall area', area, 'm²', [[v.block, up(adjusted(area / 0.08, v.waste))]]];
+      const area = netWallArea(v);
+      const blocks = orderQuantity(v.block, area / 0.08, 1, v.waste);
+      if (v.scope === 'full') return ['Net wall area', area, 'm²', masonryOrders(v, area, blocks),
+        ' Mortar scales by net wall area. Plaster uses net area × faces × thickness. Rebar uses entered cut length and diameter. Plastering labor applies to the combined face area.'];
+      return ['Net wall area', area, 'm²', [blocks]];
     },
   },
   steel: {
-    name: 'Rebar weight', trade: 'Steel', desc: 'Convert the total cut length of one bar size to weight.',
-    sketch: 'run', fields: [field('diameter', 'Bar diameter', 'mm', 12, 6, 50), field('length', 'Total cut length', 'm', 72, 0.001, 100000), waste(5)],
-    method: 'Diameter² × total cut length ÷ 162 gives approximate kilograms. Include laps and hooks in the cut length. Weight rounds up to 0.01 kg.',
+    name: 'Rebar weight', trade: 'Steel', desc: 'Price rebar by total length or count stock bars for repeated cuts.',
+    sketch: 'run', fields: [
+      { key: 'scope', label: 'Quantity basis', value: 'basic', options: [['basic', 'Total cut length'], ['stock', 'Repeated pieces from stock']] },
+      field('diameter', 'Bar diameter', 'mm', 12, 6, 50),
+      { ...field('length', 'Total cut length', 'm', 72, 0.001, 100000), scope: 'basic' },
+      { ...field('pieceCount', 'Number of identical pieces', '', 16, 1, 100000), step: 1, scope: 'stock' },
+      { ...field('cutLength', 'Cut length per piece', 'm', 2.5, 0.001, 30), scope: 'stock' },
+      { ...field('stockLength', 'Length per stock bar', 'm', 6, 0.001, 30), scope: 'stock' },
+      waste(5),
+    ],
+    method: 'Diameter² ÷ 162 estimates kilograms per metre. Include any required laps, hooks, and cutting allowance in the entered cut length.',
     get(v) {
-      const weight = v.diameter ** 2 * v.length / 162;
-      return ['Net bar weight', weight, 'kg', [['rebar', up(adjusted(weight, v.waste), 0.01)]]];
+      const kgPerMetre = barWeight(v.diameter);
+      if (v.scope === 'stock') {
+        const ratio = v.stockLength / v.cutLength;
+        const piecesPerBar = Math.floor(ratio + Number.EPSILON * ratio * 4);
+        if (piecesPerBar < 1) throw inputError('cutLength', 'A cut must fit within the stock bar length.');
+        const pieces = up(adjusted(v.pieceCount, v.waste), 1);
+        const bars = up(pieces / piecesPerBar, 1);
+        const basis = ` Order ${number(bars)} stock bars at ${number(v.stockLength, 6)} m each. Each bar yields ${number(piecesPerBar)} identical cuts. Allowance gives ${number(pieces)} cuts to supply. Price uses the full weight of the stock bars.`;
+        return ['Stock bars to order', bars, 'pc', [orderQuantity('rebar', bars * v.stockLength * kgPerMetre, 0.01, 0, basis.trim())], basis];
+      }
+      const weight = kgPerMetre * v.length;
+      return ['Net bar weight', weight, 'kg', [orderQuantity('rebar', weight, 0.01, v.waste)],
+        ' Weight includes waste and rounds up to 0.01 kg.'];
     },
   },
   tile: {
-    name: 'Floor tiles', trade: 'Finishes', desc: 'Estimate whole tiles and bags of adhesive.',
-    sketch: 'slab', fields: [length(5), width(), field('tileLength', 'Tile length', 'mm', 600, 1), field('tileWidth', 'Tile width', 'mm', 600, 1),
-      field('coverage', 'Adhesive coverage', 'm²/bag', 5, 0.01, 100), waste(10)],
+    name: 'Floor tiles', trade: 'Finishes', desc: 'Estimate tiles and adhesive, with grout and labor for a detailed takeoff.',
+    sketch: 'slab', settings: 'Grout and installation labor',
+    settingsHint: 'Use the grout manufacturer’s mixed density and package weight. Match the Price book rate to the bag size.',
+    fields: [scopeField('Tiles and adhesive', 'Include grout and labor'), length(5), width(),
+      field('tileLength', 'Tile length', 'mm', 600, 1), field('tileWidth', 'Tile width', 'mm', 600, 1),
+      field('coverage', 'Adhesive coverage', 'm²/bag', 5, 0.01, 100), waste(10),
+      detailField('jointWidth', 'Grout joint width', 'mm', 3, 0.1, 50),
+      detailField('jointDepth', 'Grout depth', 'mm', 8, 0.1, 100),
+      detailField('groutDensity', 'Grout density', 'kg/L', 1.6, 0.01, 10),
+      detailField('groutBag', 'Grout weight per bag', 'kg', 2, 0.01, 100),
+      laborField('tileLaborRate', 'Tiling labor rate', 325),
+    ],
     method: 'Tile quantity uses floor area ÷ tile area, plus waste. Adhesive is based on installed area. Both round up. Match the per-piece price to your tile size.',
     get(v) {
       const area = v.length * v.width;
-      return ['Floor area', area, 'm²', [
-        ['tile', up(adjusted(area / (v.tileLength * v.tileWidth / 1000000), v.waste))],
-        ['adhesive', up(area / v.coverage)],
-      ]];
+      const orders = [
+        orderQuantity('tile', area / panelArea(v.tileLength, v.tileWidth), 1, v.waste),
+        orderQuantity('adhesive', area / v.coverage),
+      ];
+      if (v.scope === 'full') {
+        const jointFraction = 1 - (v.tileLength * v.tileWidth) / ((v.tileLength + v.jointWidth) * (v.tileWidth + v.jointWidth));
+        const groutKg = area * jointFraction * v.jointDepth * v.groutDensity;
+        orders.push(orderQuantity('tileGrout', groutKg / v.groutBag, 1, v.waste,
+          `${number(groutKg, 4)} kg before waste, based on joint width, depth, and density. ${number(v.groutBag, 4)} kg per bag.`),
+          laborOrder('Tile installation labor', 'Finishes', area, v.tileLaborRate));
+        return ['Floor area', area, 'm²', orders, ' Grout estimates a repeating tile grid from joint width and depth. Labor applies to the measured floor area.'];
+      }
+      return ['Floor area', area, 'm²', orders];
+    },
+  },
+  ceiling: {
+    name: 'Ceiling estimate', trade: 'Ceilings', desc: 'Estimate boards, framing, fixings, and labor for a rectangular ceiling.',
+    sketch: 'ceiling', settings: 'Framing, fixings, and labor settings',
+    settingsHint: 'Use the spacing from your drawings or specified system. Match stock lengths to your supplier’s unit rates.',
+    legacyDefaults: { scope: 'boards', board: 'ceilingBoard' }, fields: [
+      { key: 'scope', label: 'Estimate scope', value: 'full', options: [['full', 'Boards, framing, and labor'], ['boards', 'Boards only']] },
+      { key: 'board', label: 'Board type', value: 'ceilingBoard', options: [['ceilingBoard', 'Gypsum board'], ['ceilingFiberCement', 'Fiber cement board']] },
+      field('length', 'Ceiling length', 'm', 5),
+      field('width', 'Ceiling width', 'm', 4),
+      field('boardLength', 'Board length', 'mm', 2400, 1, 10000),
+      field('boardWidth', 'Board width', 'mm', 1200, 1, 10000),
+      field('waste', 'Material waste', '%', 10, 0, 100),
+      detailField('furringSpacing', 'Furring spacing', 'mm', 400, 1, 10000),
+      detailField('carryingSpacing', 'Carrying channel spacing', 'mm', 1200, 1, 10000),
+      detailField('hangerSpacing', 'Hanger spacing along channel', 'mm', 1200, 1, 10000),
+      detailField('furringStock', 'Furring stock length', 'm', 4, 0.1, 20),
+      detailField('carryingStock', 'Carrying channel stock length', 'm', 5, 0.1, 20),
+      detailField('angleStock', 'Perimeter angle stock length', 'm', 3, 0.1, 20),
+      detailField('screwDensity', 'Screws per m²', '', 20, 1, 1000, 1),
+      detailField('jointCoverage', 'Tape and filler coverage per set', 'm²', 25, 0.01, 10000),
+      laborField('laborRate', 'Installation labor rate', 350),
+    ],
+    method: 'Boards use ceiling area ÷ board area, plus waste, rounded up to whole sheets. Match the unit rate to the specified board.',
+    get(v) {
+      const area = v.length * v.width;
+      const basis = v.scope === 'full' ? ' Furring runs along the room length and carrying channels across it. Runs and hanger positions round up by spacing. Stock quantities total lengths before waste and round up once per material. Fixings and finishing use editable allowances. Labor uses measured ceiling area.' : '';
+      return ['Ceiling area', area, 'm²', ceilingQuantities(v, area), basis];
     },
   },
   paint: {
-    name: 'Wall paint', trade: 'Finishes', desc: 'Estimate paint for a measured surface and coat count.',
-    sketch: 'wall', fields: [length(8), field('height', 'Wall height', 'm', 2.8), opening, field('coats', 'Coats', '', 2, 1, 10),
-      field('coverage', 'Coverage per coat', 'm²/L', 10, 0.01, 100), waste(10)],
-    method: 'Net area × coats ÷ product coverage, plus waste. Quantity rounds up to the next litre. Enter primer separately.',
+    name: 'Wall paint', trade: 'Finishes', desc: 'Estimate topcoat by the litre or price a complete wall paint package.',
+    sketch: 'paint', settings: 'Paint packages, prep, and labor',
+    settingsHint: 'Use each product’s coverage and match your Price book rate to the package size. Set primer coats or skim coat coverage to zero to omit that material.',
+    fields: [scopeField('Topcoat by the litre', 'Paint packages and labor'), ...wallFields(8, 2.8),
+      { ...field('coats', 'Topcoat coats', '', 2, 1, 10), step: 1 },
+      field('coverage', 'Topcoat coverage per coat', 'm²/L', 10, 0.01, 100), waste(10),
+      detailField('topcoatPack', 'Litres per topcoat can', 'L', 4, 0.1, 100),
+      detailField('primerCoats', 'Primer coats (0 to omit)', '', 1, 0, 10, 1),
+      withQuantity(detailField('primerCoverage', 'Primer coverage per coat', 'm²/L', 10, 0.01, 100), 'primerCoats'),
+      withQuantity(detailField('primerPack', 'Litres per primer can', 'L', 4, 0.1, 100), 'primerCoats'),
+      detailField('skimCoverage', 'Skim coat coverage (0 to omit)', 'm²/kg', 1, 0, 100),
+      withQuantity(detailField('skimPack', 'Skim coat bag weight', 'kg', 20, 0.01, 100), 'skimCoverage'),
+      laborField('paintLaborRate', 'Preparation and painting labor rate', 145),
+    ],
+    method: 'Paint volume uses net wall area × coats ÷ product coverage. Waste applies to materials.',
     get(v) {
-      const area = v.length * v.height - v.openings;
-      if (area <= 0) throw new Error('Openings must be smaller than the gross wall area.');
-      return ['Net paint area', area, 'm²', [['paint', up(adjusted(area * v.coats / v.coverage, v.waste))]]];
+      const area = netWallArea(v);
+      const topcoat = area * v.coats / v.coverage;
+      if (v.scope === 'basic') return ['Net paint area', area, 'm²', [orderQuantity('paint', topcoat, 1, v.waste)],
+        ' Topcoat rounds up to the next litre.'];
+      const orders = [orderQuantity('paintTopcoat', topcoat / v.topcoatPack, 1, v.waste,
+        `${number(topcoat, 4)} L before waste, divided by ${number(v.topcoatPack, 4)} L per can.`)];
+      if (v.primerCoats) {
+        const litres = area * v.primerCoats / v.primerCoverage;
+        orders.push(orderQuantity('paintPrimer', litres / v.primerPack, 1, v.waste,
+          `${number(litres, 4)} L before waste, divided by ${number(v.primerPack, 4)} L per can.`));
+      }
+      if (v.skimCoverage > 0) orders.push(orderQuantity('skimCoat', area / v.skimCoverage / v.skimPack, 1, v.waste,
+        `${number(v.skimPack, 4)} kg per bag at ${number(v.skimCoverage, 4)} m² per kg.`));
+      orders.push(laborOrder('Surface preparation and painting labor', 'Finishes', area, v.paintLaborRate));
+      return ['Net paint area', area, 'm²', orders, ' Topcoat, primer, and skim coat round up to whole packages. Labor uses net wall area.'];
     },
   },
   roof: {
-    name: 'Roofing sheets', trade: 'Roofing', desc: 'Estimate sheets for one rectangular roof slope.',
-    sketch: 'slab', fields: [field('length', 'Eave length', 'm', 8), field('width', 'Sheet cut length', 'm', 4),
-      field('cover', 'Effective sheet cover', 'mm', 1000, 1, 3000), waste(0)],
-    method: 'Eave length ÷ effective cover, plus waste, rounded up to whole sheets. The catalog rate is per linear metre of cut sheet.',
+    name: 'Roofing sheets', trade: 'Roofing', desc: 'Estimate sheets or a full takeoff for one rectangular roof slope.',
+    sketch: 'slab', settings: 'Roofing accessories and labor',
+    settingsHint: 'Use the specified fastening plan, measured sealant joints, and flashing runs. Use zero to omit an accessory.',
+    fields: [scopeField('Sheets only', 'Sheets, accessories, and labor'), field('length', 'Eave length', 'm', 8), field('width', 'Sheet cut length', 'm', 4),
+      { ...field('cover', 'Effective sheet cover', 'mm', 1000, 1, 3000), hint: 'Use the width each sheet covers after overlap.' }, waste(0),
+      detailField('roofScrewDensity', 'Screws per m² (0 to omit)', '', 10, 0, 1000, 1),
+      detailField('sealantLength', 'Sealant joint length (0 to omit)', 'm', 8, 0, 10000),
+      withQuantity(detailField('sealantCoverage', 'Sealant coverage per tube', 'm', 6, 0.01, 100), 'sealantLength'),
+      detailField('flashingLength', 'Flashing run (0 to omit)', 'm', 8, 0, 10000),
+      withQuantity(detailField('flashingCover', 'Effective length per flashing piece', 'm', 2.4, 0.01, 20), 'flashingLength'),
+      laborField('roofLaborRate', 'Roofing installation labor rate', 330),
+    ],
+    method: 'Eave length ÷ effective cover, plus waste, rounded up to whole sheets. Multiply the sheet count by the cut length to get the linear metres to order.',
     get(v) {
-      const pieces = up(adjusted(v.length / (v.cover / 1000), v.waste));
-      return ['Sheets to order', pieces, 'pc', [['roof', up(pieces * v.width, 0.01)]]];
+      const sheets = orderDetails(orderQuantity('roof', v.length / (v.cover / 1000), 1, v.waste));
+      const note = `${number(sheets.base, 4)} sheets before waste. Add ${number(v.waste, 6)}% and round up to ${number(sheets.qty)} sheets, then multiply by the ${number(v.width, 6)} m cut length.`;
+      const orders = [orderQuantity('roof', sheets.qty * v.width, 0.01, 0, note)];
+      if (v.scope === 'full') {
+        const area = v.length * v.width;
+        if (v.roofScrewDensity) orders.push(orderQuantity('roofScrews', area * v.roofScrewDensity / 100, 1, v.waste, 'Fasteners ordered in packs of 100.'));
+        if (v.sealantLength) orders.push(orderQuantity('roofSealant', v.sealantLength / v.sealantCoverage, 1, v.waste));
+        if (v.flashingLength) orders.push(orderQuantity('roofFlashing', v.flashingLength / v.flashingCover, 1, v.waste));
+        orders.push(laborOrder('Roofing installation labor', 'Roofing', area, v.roofLaborRate));
+        return ['Sheets to order', sheets.qty, 'pc', orders,
+          ' Fasteners and labor use the measured slope area. Sealant and flashing use the entered runs and effective coverage. Material orders include waste.'];
+      }
+      return ['Sheets to order', sheets.qty, 'pc', orders];
     },
   },
   wire: {
     name: 'Wire run', trade: 'Electrical', desc: 'Estimate wire length from route length and wire count.',
-    sketch: 'run', fields: [length(25), field('count', 'Wires along route', '', 3, 1, 100), waste(10)],
+    sketch: 'run', fields: [routeLength(25), { ...field('count', 'Wires along route', '', 3, 1, 100), step: 1 }, waste(10)],
     method: 'Route length × wire count, plus allowance. Whole metres round up. Enter the measured route and specified conductor size.',
-    get: v => ['Net wire length', v.length * v.count, 'm', [['wire', up(adjusted(v.length * v.count, v.waste))]]],
+    get: v => ['Net wire length', v.length * v.count, 'm', [orderQuantity('wire', v.length * v.count, 1, v.waste)]],
   },
   pipe: {
     name: 'Pipe run', trade: 'Plumbing', desc: 'Convert a measured route into stock pipe lengths.',
-    sketch: 'run', fields: [length(18), field('stock', 'Stock length', 'm', 3, 0.1, 20), waste(5)],
+    sketch: 'run', fields: [routeLength(18), field('stock', 'Length per pipe', 'm', 3, 0.1, 20), waste(5)],
     method: 'Route length with waste ÷ stock length, rounded up. Confirm your supplier’s length and price. Enter fittings separately.',
-    get: v => ['Net pipe length', v.length, 'm', [['pipe', up(adjusted(v.length, v.waste) / v.stock)]]],
+    get: v => ['Net pipe length', v.length, 'm', [orderQuantity('pipe', v.length / v.stock, 1, v.waste)]],
   },
 };
 
@@ -140,38 +400,66 @@ export const assemblies = {
 
 export const takeoffTools = { ...calculators, ...assemblies };
 
+export const calculatorFields = (calc, values) => calc.fields.filter(field => field.scope === undefined || field.scope === values.scope);
+export const isUsedField = (field, values) => !field.quantityKey || values[field.quantityKey] > 0;
+
 export function assemblyAllowance(component) {
   const unit = component.id ? starterPrices.find(item => item.id === component.id).unit : component.unit;
   return number(component.quantity, 4) + ' ' + unit + (component.waste ? ` + ${component.waste}% waste` : '');
 }
 
 function assemblyLines(assembly, { area, laborRate }, prices) {
-  if (!Number.isFinite(area) || area <= 0) throw new Error('Enter a positive net wall area.');
-  if (!Number.isFinite(laborRate) || laborRate < 0) throw new Error('Enter a valid labor rate.');
-
   return assembly.components.map(component => {
-    const scaled = adjusted(area * component.quantity, component.waste ?? 0);
-    const qty = up(scaled, component.increment ?? 0.0001);
+    const quantityBasis = orderDetails({
+      base: area * component.quantity, allowance: component.waste ?? 0, increment: component.increment ?? 0.0001,
+    });
+    const { qty } = quantityBasis;
     if (!component.id) {
       return { name: component.label, trade: assembly.trade, costType: component.costType, qty,
-        unit: component.unit, rate: laborRate, source: 'Assembly labor allowance' };
+        unit: component.unit, rate: laborRate, source: 'Assembly labor allowance', quantityBasis };
     }
     const item = priceFor(component.id, prices);
-    return { ...item, name: component.mortar ? 'Mortar · ' + item.name : item.name, qty };
+    return { ...item, name: component.mortar ? 'Mortar · ' + item.name : item.name, qty, quantityBasis };
   });
 }
 
-export function calculate(key, values, prices) {
+function validateInputs(fields, values) {
+  for (const field of fields) {
+    const value = values[field.key];
+    const label = field.label.toLowerCase();
+    if (field.options) {
+      if (!field.options.some(([id]) => id === value)) throw inputError(field.key, 'Choose a ' + label + '.');
+      continue;
+    }
+    if (!Number.isFinite(value)) throw inputError(field.key, 'Enter a number for ' + label + '.');
+    if (value < field.min || value > field.max) {
+      const unit = field.unit ? ' ' + field.unit : '';
+      throw inputError(field.key, 'Use a value from ' + number(field.min, 6) + ' to ' + number(field.max, 6) + unit + '.');
+    }
+    if (field.step === 1 && !Number.isInteger(value)) throw inputError(field.key, 'Use a whole number.');
+    if (field.step === 0.01 && fixed(value, 2) !== value) throw inputError(field.key, 'Use up to two decimal places.');
+  }
+}
+
+export function calculate(key, values, prices = {}) {
   const calc = takeoffTools[key];
-  const [label, value, unit, quantities] = calc.components
+  const scope = calc.fields.find(field => field.key === 'scope')?.value;
+  values = { scope, ...calc.legacyDefaults, ...values };
+  const fields = calculatorFields(calc, values).filter(field => isUsedField(field, values));
+  validateInputs(fields, values);
+  const [label, value, unit, quantities, extraMethod = ''] = calc.components
     ? ['Net wall area', values.area, 'm²']
     : calc.get(values);
   const lines = calc.components ? assemblyLines(calc, values, prices)
-    : quantities.map(([id, qty]) => ({ ...priceFor(id, prices), qty }));
-  const inputs = calc.fields.map(f => f.label + ' ' +
+    : quantities.map(order => {
+      const quantityBasis = orderDetails(order);
+      const item = order.item ?? priceFor(order.id, prices);
+      return { ...item, name: order.name ?? item.name, qty: quantityBasis.qty, quantityBasis };
+    });
+  const inputs = fields.map(f => f.label + ' ' +
     (f.options ? f.options.find(([id]) => id === values[f.key])[1] : String(values[f.key]) + (f.unit ? ' ' + f.unit : ''))).join(' · ');
   const method = calc.components
     ? 'Per m²: ' + calc.components.map(component => component.label + ' ' + assemblyAllowance(component)).join(' · ') + '. ' + calc.method
-    : calc.method;
+    : calc.method + extraMethod;
   return { label, value, unit, lines, inputs, method };
 }

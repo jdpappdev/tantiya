@@ -10,12 +10,16 @@ Download the **tantiya-offline** artifact from a successful **Build and test** r
 
 To try a filled-in estimate, open **Projects → Load sample project**. The sample is editable and uses the bundled starter rates. Opening it again keeps your edits.
 
-1. Open **Calculators**, choose a work type, and enter your measurements. The estimate updates as you type and shows its calculation basis below the worksheet.
-2. Open **Price book** to replace a starter rate with a supplier quote. The book has 13 illustrative Philippine peso rates authored for this first build in December 2026. They have no survey region or supplier attribution. You can record a supplier or price note with each local override.
+1. Open **Calculators**, choose a work type, and enter your measurements. Open **How quantities were calculated** to see base quantities, waste, and rounding as you edit the estimate.
+2. Open **Price book** to replace a starter rate with a supplier quote. The book uses illustrative Philippine peso allowances. You can record a supplier or price note with each local override.
 3. Choose **Add to project** to create a project or add a takeoff to an existing one. The BOQ keeps each line's quantity, rate, and source as saved. Edit a BOQ line directly if its rate changes. Use **Manual item** for labor, delivery, additional materials, or other costs.
 4. In the project, download the PDF or an editable Excel workbook. The workbook has quantity and rate cells, line amount and total formulas, and a separate **Estimate basis** sheet.
 
-Calculators cover concrete slabs, block walls, rebar weight, tiles, paint, roofing sheets, wire runs, and pipe runs. Check specified materials, supplier pack sizes, coverage, and site allowances before purchasing.
+Calculators cover concrete slabs, block walls, rebar weight, floor tiles, ceiling boards, wall paint, roofing sheets, wire runs, and pipe runs. Check specified materials, supplier pack sizes, coverage, and site allowances before purchasing.
+
+**Ceiling estimate** supports a boards-only takeoff and a full ceiling estimate for a flat rectangular room. Choose gypsum or fiber cement board. For the full estimate, use the framing, fixings, and labor settings to match your drawings and stock sizes. The estimate includes separate material and labor amounts and saves each component as its own BOQ line.
+
+Use **Estimate scope** for detailed tiles, paint, roofing, and masonry, or for a site-mix slab. Enter the product coverage, material yields, and labor rates for your job. **Rebar weight** can also estimate stock bars for one repeated cut size using the entered stock length.
 
 ## Reuse a work assembly
 

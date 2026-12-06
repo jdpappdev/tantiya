@@ -3,7 +3,7 @@ import { priceFor, starterPrices } from './estimate.js';
 export const supplierHeaders = ['Material', 'Unit', 'Unit rate (PHP)'];
 const maxRows = 500;
 const normalize = value => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-const catalog = new Map(starterPrices.flatMap(item => [[item.id, item], [normalize(item.name), item]]));
+const catalog = new Map(starterPrices.flatMap(item => [[normalize(item.id), item], [normalize(item.name), item]]));
 
 function unitKey(value) {
   const unit = normalize(value);

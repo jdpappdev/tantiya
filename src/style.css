@@ -116,7 +116,16 @@ main { padding: 33px clamp(18px, 3.2vw, 52px) 34px; max-width: 1580px; margin-in
 .input-wrap input::-webkit-inner-spin-button { appearance: none; }
 .unit { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font: .74rem var(--mono); color: var(--muted); pointer-events: none; }
 .measure-actions { padding-top: 9px; text-align: right; }
-.measure:not(:has(.blueprint)) #measure-form { margin-top: 14px; }
+.measure #measure-form { margin-top: 14px; }
+.measure-field { min-width: 0; }
+.measure-scope { grid-column: 1 / -1; }
+.input-hint, .input-feedback { display: block; margin-top: 4px; font-size: .74rem; }
+.input-hint { color: var(--muted); }
+.input-feedback { color: var(--danger); }
+.measure-field [aria-invalid="true"] { border-color: var(--invalid); }
+.calculator-settings { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; }
+.calculator-settings summary { cursor: pointer; color: var(--slate); font-size: .82rem; font-weight: 800; }
+.calculator-settings p { margin: 7px 0 10px; color: var(--muted); font-size: .76rem; }
 .assembly-recipe { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .assembly-recipe h3 { margin: 0; font-size: .85rem; }
 .assembly-recipe dl { margin: 6px 0 0; }
@@ -129,6 +138,11 @@ main { padding: 33px clamp(18px, 3.2vw, 52px) 34px; max-width: 1580px; margin-in
 .net { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; border-top: 1px solid #516583; padding-top: 10px; margin-top: 3px; font-size: .81rem; }
 .net b, td { font-variant-numeric: tabular-nums; }
 .result .table-scroll { margin: 0 0 15px; }
+.quantity-breakdown { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 6px; font-size: .82rem; }
+.quantity-breakdown summary { padding: 9px 11px; cursor: pointer; color: var(--slate); font-weight: 800; }
+.quantity-breakdown ul { display: grid; gap: 8px; margin: 0; padding: 0 11px 9px; list-style: none; }
+.quantity-breakdown li { padding: 7px 0 0; border-top: 1px solid var(--line); }
+.quantity-breakdown p { margin-top: 3px; color: var(--muted); overflow-wrap: anywhere; }
 .rate-link { margin-top: 8px; color: var(--muted); font-size: .78rem; text-align: center; }
 .method { border-top: 1px dashed var(--control-edge); margin-top: 19px; padding: 11px 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 15px; font-size: .81rem; color: var(--muted); }
 .method strong { color: var(--ink); }

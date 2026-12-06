@@ -59,11 +59,13 @@ export function drawSketch(canvas, kind, values, dark) {
     ctx.fillText(label, 0, 0);
     ctx.restore();
   };
-  if (kind === 'wall') {
+  if (kind === 'wall' || kind === 'paint') {
     face([[109, 51], [428, 51], [428, 188], [109, 188]], sketchColors.top);
-    for (let y = 78, row = 0; y < 189; y += 27, row += 1) {
-      line([[109, y], [428, y]], sketchColors.grid, 1);
-      for (let x = 109 + (row % 2 ? 17 : 42); x < 428; x += 53) line([[x, y - 27], [x, y]], sketchColors.grid, 1);
+    if (kind === 'wall') {
+      for (let y = 78, row = 0; y < 189; y += 27, row += 1) {
+        line([[109, y], [428, y]], sketchColors.grid, 1);
+        for (let x = 109 + (row % 2 ? 17 : 42); x < 428; x += 53) line([[x, y - 27], [x, y]], sketchColors.grid, 1);
+      }
     }
     dimension([109, 211], [428, 211], mark(values.length, 'm'), [0, 22]);
     dimension([456, 51], [456, 188], mark(values.height, 'm'), [12, 0]);
@@ -74,12 +76,14 @@ export function drawSketch(canvas, kind, values, dark) {
     ctx.fillStyle = sketchColors.side;
     ctx.fill();
     ctx.stroke();
-    dimension([96, 175], [442, 175], mark(values.length, 'm'), [0, 24]);
+    dimension([96, 175], [442, 175], mark(values.length ?? values.cutLength, 'm'), [0, 24]);
   } else {
     const a = [225, 72], b = [448, 72], c = [329, 158], d = [106, 158];
     const down = ([x, y]) => [x, y + 20];
-    face([d, c, down(c), down(d)], sketchColors.front);
-    face([c, b, down(b), down(c)], sketchColors.side);
+    if (kind !== 'ceiling') {
+      face([d, c, down(c), down(d)], sketchColors.front);
+      face([c, b, down(b), down(c)], sketchColors.side);
+    }
     face([a, b, c, d], sketchColors.top);
     for (let i = 1; i < 8; i += 1) {
       const t = i / 8;

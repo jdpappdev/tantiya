@@ -87,10 +87,14 @@ export async function exportExcel(project, revision) {
   const basis = workbook.addWorksheet('Estimate basis');
   basis.columns = [32, 80, 88].map(width => ({ width }));
   styleHeading(basis.addRow(['Work item', 'Measurements and allowances', 'Method']));
+  const wrapWidths = [28, 70, 77];
   for (const section of project.sections) {
-    const row = basis.addRow([section.name, section.inputs || 'Manual entry', section.method]);
+    const values = [section.name, section.inputs || 'Manual entry', section.method];
+    const row = basis.addRow(values);
     row.alignment = { wrapText: true, vertical: 'top' };
-    row.height = 49;
+    const lines = values.map((value, index) => value.split('\n').reduce((count, line) =>
+      count + Math.max(1, Math.ceil(line.length / wrapWidths[index])), 0));
+    row.height = Math.min(409, Math.max(49, Math.max(...lines) * 16 + 8));
   }
   download(await workbook.xlsx.writeBuffer(), baseName(project, revision) + '.xlsx', xlsxType);
 }
