@@ -1,3 +1,6 @@
+import { straightTileGrid } from './tile-grid.js';
+import { planLinearCuts } from './linear-cuts.js';
+
 export const starterSource = 'Tantiya starter book v1 · illustrative allowances · December 2026';
 export const starterPrices = [
   ['concrete', 'Ready-mix concrete', 'Concrete', 'm³', 5500],
@@ -81,8 +84,34 @@ const scopeField = (simple, detailed) => ({
 });
 const withQuantity = (field, quantityKey) => ({ ...field, quantityKey });
 const laborField = (key, label, value) => detailField(key, label, 'PHP/m²', value, 0, 1e9, 0.01);
+const usesTileGrid = values => values.tileLayout === 'grid';
 const barWeight = diameter => diameter ** 2 / 162;
 const inputError = (field, message) => Object.assign(new Error(message), { field });
+
+export const maxCutRows = 12;
+
+export function cutGroupFields(row, length = 2, count = 1) {
+  const suffix = row === 1 ? '' : String(row);
+  return [
+    { ...field('cutLength' + suffix, 'Cut length', 'm', length, 0.001, 30), scope: 'stock', cutRow: row },
+    { ...field('pieceCount' + suffix, 'Pieces', 'pc', count, 1, 100000), step: 1, scope: 'stock', cutRow: row },
+  ];
+}
+
+const bladeField = { ...field('bladeWidth', 'Blade width', 'mm', 0, 0, 20), scope: 'stock',
+  hint: 'Enter the material removed per saw cut. Use zero for a cut with no measurable loss.' };
+
+function stockCutPlan(values, stockName, waste) {
+  const requirements = Array.from({ length: values.cutRows }, (_, index) => {
+    const [length, count] = cutGroupFields(index + 1);
+    return { field: length.key, length: values[length.key], count: up(adjusted(values[count.key], waste), 1) };
+  });
+  const plan = planLinearCuts(values.stockLength, values.bladeWidth, requirements);
+  if (plan.blocked) throw inputError(plan.blocked.field, `A cut and its blade allowance must fit within the ${stockName} length.`);
+  const stockUnit = plan.stockCount === 1 ? stockName : stockName + 's';
+  const basis = ` Order ${number(plan.stockCount)} ${stockUnit} at ${number(values.stockLength, 6)} m each for ${number(plan.cutCount)} pieces. Total blade loss ${number(plan.bladeLoss * 1000, 3)} mm. Leftovers total ${number(plan.leftover, 6)} m.`;
+  return { plan, basis };
+}
 
 function netWallArea(values) {
   const gross = values.length * values.height;
@@ -214,62 +243,74 @@ export const calculators = {
     },
   },
   steel: {
-    name: 'Rebar weight', trade: 'Steel', desc: 'Price rebar by total length or count stock bars for repeated cuts.',
-    sketch: 'run', fields: [
-      { key: 'scope', label: 'Quantity basis', value: 'basic', options: [['basic', 'Total cut length'], ['stock', 'Repeated pieces from stock']] },
+    name: 'Rebar weight', trade: 'Steel', desc: 'Price rebar by total length or use a cut list to count stock bars.',
+    sketch: 'run', cutList: true, legacyDefaults: { bladeWidth: 0, cutRows: 1 }, fields: [
+      { key: 'scope', label: 'Quantity basis', value: 'basic', options: [['basic', 'Total cut length'], ['stock', 'Cut list from stock']] },
       field('diameter', 'Bar diameter', 'mm', 12, 6, 50),
       { ...field('length', 'Total cut length', 'm', 72, 0.001, 100000), scope: 'basic' },
-      { ...field('pieceCount', 'Number of identical pieces', '', 16, 1, 100000), step: 1, scope: 'stock' },
-      { ...field('cutLength', 'Cut length per piece', 'm', 2.5, 0.001, 30), scope: 'stock' },
       { ...field('stockLength', 'Length per stock bar', 'm', 6, 0.001, 30), scope: 'stock' },
-      waste(5),
+      bladeField, { ...waste(5), hint: 'In the cut list, this adds spare pieces to each cut group. Set to zero for the exact list.' },
+      ...cutGroupFields(1, 2.5, 16),
     ],
-    method: 'Diameter² ÷ 162 estimates kilograms per metre. Include any required laps, hooks, and cutting allowance in the entered cut length.',
+    method: 'Diameter² ÷ 162 estimates kilograms per metre. Include required laps and hooks in the entered length.',
     get(v) {
       const kgPerMetre = barWeight(v.diameter);
       if (v.scope === 'stock') {
-        const ratio = v.stockLength / v.cutLength;
-        const piecesPerBar = Math.floor(ratio + Number.EPSILON * ratio * 4);
-        if (piecesPerBar < 1) throw inputError('cutLength', 'A cut must fit within the stock bar length.');
-        const pieces = up(adjusted(v.pieceCount, v.waste), 1);
-        const bars = up(pieces / piecesPerBar, 1);
-        const basis = ` Order ${number(bars)} stock bars at ${number(v.stockLength, 6)} m each. Each bar yields ${number(piecesPerBar)} identical cuts. Allowance gives ${number(pieces)} cuts to supply. Price uses the full weight of the stock bars.`;
-        return ['Stock bars to order', bars, 'pc', [orderQuantity('rebar', bars * v.stockLength * kgPerMetre, 0.01, 0, basis.trim())], basis];
+        const { plan, basis } = stockCutPlan(v, 'stock bar', v.waste);
+        const note = basis + ' Price uses the full weight of the stock bars.';
+        return ['Stock bars to order', plan.stockCount, 'pc',
+          [orderQuantity('rebar', plan.stockCount * v.stockLength * kgPerMetre, 0.01, 0, note.trim())], note, { cutPlan: plan }];
       }
       const weight = kgPerMetre * v.length;
       return ['Net bar weight', weight, 'kg', [orderQuantity('rebar', weight, 0.01, v.waste)],
-        ' Weight includes waste and rounds up to 0.01 kg.'];
+        ' Include any cutting allowance in the total cut length. Weight includes waste and rounds up to 0.01 kg.'];
     },
   },
   tile: {
-    name: 'Floor tiles', trade: 'Finishes', desc: 'Estimate tiles and adhesive, with grout and labor for a detailed takeoff.',
+    name: 'Floor tiles', trade: 'Finishes', desc: 'Count tiles by area or lay out a straight grid. Add grout and labor for a detailed takeoff.',
     sketch: 'slab', settings: 'Grout and installation labor',
+    legacyDefaults: { tileLayout: 'area' },
     settingsHint: 'Use the grout manufacturer’s mixed density and package weight. Match the Price book rate to the bag size.',
-    fields: [scopeField('Tiles and adhesive', 'Include grout and labor'), length(5), width(),
+    fields: [scopeField('Tiles and adhesive', 'Include grout and labor'),
+      { key: 'tileLayout', label: 'Tile quantity method', value: 'area', options: [['area', 'Estimate by area'], ['grid', 'Straight-grid layout']] },
+      length(5), width(),
       field('tileLength', 'Tile length', 'mm', 600, 1), field('tileWidth', 'Tile width', 'mm', 600, 1),
-      field('coverage', 'Adhesive coverage', 'm²/bag', 5, 0.01, 100), waste(10),
-      detailField('jointWidth', 'Grout joint width', 'mm', 3, 0.1, 50),
+      { ...field('jointWidth', 'Grout joint width', 'mm', 3, 0.1, 50), visible: v => usesTileGrid(v) || v.scope === 'full' },
+      { ...field('bladeWidth', 'Blade width', 'mm', 2, 0, 20), visible: usesTileGrid },
+      { ...field('extraTiles', 'Spare tiles', 'pc', 0, 0, 1000000), step: 1, visible: usesTileGrid },
+      field('coverage', 'Adhesive coverage', 'm²/bag', 5, 0.01, 100),
+      { ...waste(10), visible: v => !usesTileGrid(v) || v.scope === 'full', hint: 'With a straight grid, this allowance applies to grout only.' },
       detailField('jointDepth', 'Grout depth', 'mm', 8, 0.1, 100),
       detailField('groutDensity', 'Grout density', 'kg/L', 1.6, 0.01, 10),
       detailField('groutBag', 'Grout weight per bag', 'kg', 2, 0.01, 100),
       laborField('tileLaborRate', 'Tiling labor rate', 325),
     ],
-    method: 'Tile quantity uses floor area ÷ tile area, plus waste. Adhesive is based on installed area. Both round up. Match the per-piece price to your tile size.',
+    method: 'Adhesive is based on floor area and rounds up to whole bags. Match the per-piece price to your tile size.',
     get(v) {
       const area = v.length * v.width;
-      const orders = [
-        orderQuantity('tile', area / panelArea(v.tileLength, v.tileWidth), 1, v.waste),
-        orderQuantity('adhesive', area / v.coverage),
-      ];
+      const grid = usesTileGrid(v) ? straightTileGrid(v) : null;
+      const tileCount = grid ? grid.fullTiles + grid.tilesToCut : area / panelArea(v.tileLength, v.tileWidth);
+      let layoutNote = '';
+      if (grid) {
+        const count = (qty, singular) => `${number(qty)} ${singular}${qty === 1 ? '' : 's'}`;
+        layoutNote = `Straight grid from one corner with ${count(grid.fullTiles, 'full tile')} and ${count(grid.cutPieces, 'cut piece')} from ${count(grid.tilesToCut, 'stock tile')}.`;
+        if (grid.reusedCuts > 0) layoutNote += ` Offcuts supply ${count(grid.reusedCuts, 'cut piece')}.`;
+        if (v.extraTiles > 0) layoutNote += ` Includes ${count(v.extraTiles, 'spare tile')}.`;
+      }
+      const tileOrder = grid ? orderQuantity('tile', tileCount + v.extraTiles, 1, 0, layoutNote) :
+        orderQuantity('tile', tileCount, 1, v.waste);
+      const orders = [tileOrder, orderQuantity('adhesive', area / v.coverage)];
+      let basis = grid ? ' ' + layoutNote : ' Tile quantity uses floor area ÷ tile area, plus waste, rounded up.';
       if (v.scope === 'full') {
         const jointFraction = 1 - (v.tileLength * v.tileWidth) / ((v.tileLength + v.jointWidth) * (v.tileWidth + v.jointWidth));
-        const groutKg = area * jointFraction * v.jointDepth * v.groutDensity;
-        orders.push(orderQuantity('tileGrout', groutKg / v.groutBag, 1, v.waste,
-          `${number(groutKg, 4)} kg before waste, based on joint width, depth, and density. ${number(v.groutBag, 4)} kg per bag.`),
-          laborOrder('Tile installation labor', 'Finishes', area, v.tileLaborRate));
-        return ['Floor area', area, 'm²', orders, ' Grout estimates a repeating tile grid from joint width and depth. Labor applies to the measured floor area.'];
+        const groutKg = (grid?.jointArea ?? area * jointFraction) * v.jointDepth * v.groutDensity;
+        if (groutKg > 0) orders.push(orderQuantity('tileGrout', groutKg / v.groutBag, 1, v.waste,
+          `${number(groutKg, 4)} kg before waste, based on joint width, depth, and density. ${number(v.groutBag, 4)} kg per bag.`));
+        orders.push(laborOrder('Tile installation labor', 'Finishes', area, v.tileLaborRate));
+        basis += grid ? ' Grout uses the interior joints in the layout.' : ' Grout uses an estimated repeating tile grid.';
+        basis += ' Labor uses the measured floor area.';
       }
-      return ['Floor area', area, 'm²', orders];
+      return ['Floor area', area, 'm²', orders, basis, grid ? { grid } : undefined];
     },
   },
   ceiling: {
@@ -372,10 +413,23 @@ export const calculators = {
     get: v => ['Net wire length', v.length * v.count, 'm', [orderQuantity('wire', v.length * v.count, 1, v.waste)]],
   },
   pipe: {
-    name: 'Pipe run', trade: 'Plumbing', desc: 'Convert a measured route into stock pipe lengths.',
-    sketch: 'run', fields: [routeLength(18), field('stock', 'Length per pipe', 'm', 3, 0.1, 20), waste(5)],
-    method: 'Route length with waste ÷ stock length, rounded up. Confirm your supplier’s length and price. Enter fittings separately.',
-    get: v => ['Net pipe length', v.length, 'm', [orderQuantity('pipe', v.length / v.stock, 1, v.waste)]],
+    name: 'Pipe run', trade: 'Plumbing', desc: 'Estimate a measured route or plan individual cuts from stock pipe lengths.',
+    sketch: 'run', cutList: true, legacyDefaults: { bladeWidth: 0, cutRows: 1 }, fields: [
+      { key: 'scope', label: 'Quantity basis', value: 'basic', options: [['basic', 'Total route length'], ['stock', 'Cut list from stock']] },
+      { ...routeLength(18), scope: 'basic' }, { ...field('stock', 'Length per pipe', 'm', 3, 0.1, 20), scope: 'basic' },
+      { ...waste(5), scope: 'basic' }, { ...field('stockLength', 'Length per stock pipe', 'm', 3, 0.1, 20), scope: 'stock' },
+      bladeField, ...cutGroupFields(1, 2, 9),
+    ],
+    method: 'Confirm your supplier’s stock length and unit price. Enter fittings separately.',
+    get(v) {
+      if (v.scope === 'stock') {
+        const { plan, basis } = stockCutPlan(v, 'pipe length', 0);
+        return ['Stock pipe lengths to order', plan.stockCount, 'pc',
+          [orderQuantity('pipe', plan.stockCount, 1, 0, basis.trim())], basis, { cutPlan: plan }];
+      }
+      return ['Net pipe length', v.length, 'm', [orderQuantity('pipe', v.length / v.stock, 1, v.waste)],
+        ' Route length with waste is divided by stock length and rounded up.'];
+    },
   },
 };
 
@@ -400,7 +454,14 @@ export const assemblies = {
 
 export const takeoffTools = { ...calculators, ...assemblies };
 
-export const calculatorFields = (calc, values) => calc.fields.filter(field => field.scope === undefined || field.scope === values.scope);
+export function calculatorFields(calc, values) {
+  const fields = calc.fields.filter(field => (field.scope === undefined || field.scope === values.scope) &&
+    (!field.visible || field.visible(values)));
+  if (calc.cutList && values.scope === 'stock') {
+    for (let row = 2; row <= values.cutRows; row += 1) fields.push(...cutGroupFields(row));
+  }
+  return fields;
+}
 export const isUsedField = (field, values) => !field.quantityKey || values[field.quantityKey] > 0;
 
 export function assemblyAllowance(component) {
@@ -445,9 +506,13 @@ export function calculate(key, values, prices = {}) {
   const calc = takeoffTools[key];
   const scope = calc.fields.find(field => field.key === 'scope')?.value;
   values = { scope, ...calc.legacyDefaults, ...values };
+  if (calc.cutList && values.scope === 'stock' &&
+      (!Number.isInteger(values.cutRows) || values.cutRows < 1 || values.cutRows > maxCutRows)) {
+    throw new Error(`Use 1 to ${maxCutRows} cut groups.`);
+  }
   const fields = calculatorFields(calc, values).filter(field => isUsedField(field, values));
   validateInputs(fields, values);
-  const [label, value, unit, quantities, extraMethod = ''] = calc.components
+  const [label, value, unit, quantities, extraMethod = '', details] = calc.components
     ? ['Net wall area', values.area, 'm²']
     : calc.get(values);
   const lines = calc.components ? assemblyLines(calc, values, prices)
@@ -456,10 +521,11 @@ export function calculate(key, values, prices = {}) {
       const item = order.item ?? priceFor(order.id, prices);
       return { ...item, name: order.name ?? item.name, qty: quantityBasis.qty, quantityBasis };
     });
-  const inputs = fields.map(f => f.label + ' ' +
-    (f.options ? f.options.find(([id]) => id === values[f.key])[1] : String(values[f.key]) + (f.unit ? ' ' + f.unit : ''))).join(' · ');
+  const inputs = fields.map(f => (f.cutRow ? `Group ${f.cutRow} ` : '') + f.label + ' ' +
+    (f.options ? f.options.find(([id]) => id === values[f.key])[1] :
+      (f.cutRow ? number(values[f.key], 6) : String(values[f.key])) + (f.unit ? ' ' + f.unit : ''))).join(' · ');
   const method = calc.components
     ? 'Per m²: ' + calc.components.map(component => component.label + ' ' + assemblyAllowance(component)).join(' · ') + '. ' + calc.method
     : calc.method + extraMethod;
-  return { label, value, unit, lines, inputs, method };
+  return { label, value, unit, lines, inputs, method, ...details };
 }

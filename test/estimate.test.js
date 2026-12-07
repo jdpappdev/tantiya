@@ -107,6 +107,53 @@ test('tiling detail converts joint volume to grout bags and prices labor by floo
   assert.match(quote.lines[2].quantityBasis.note, /2 kg per bag/);
 });
 
+test('straight-grid corridor needs nine stock tiles and shows the cut dimensions', () => {
+  const inputs = { ...values('tile'), tileLayout: 'grid', length: 5, width: 0.45 };
+  const quote = calculate('tile', inputs);
+  assert.deepEqual(quote.lines.map(line => line.qty), [9, 1]);
+  assert.equal(total(quote.lines), 1292);
+  assert.equal(quote.grid.fullTiles, 0);
+  assert.equal(quote.grid.reusedCuts, 0);
+  assert.deepEqual(quote.grid.cuts, [{ length: 600, width: 450, count: 8 }, { length: 176, width: 450, count: 1 }]);
+  assert.deepEqual(quote.grid.offcuts, [
+    { length: 600, width: 148, count: 8 }, { length: 422, width: 600, count: 1 }, { length: 176, width: 148, count: 1 },
+  ]);
+  assert.match(quote.method, /9 cut pieces from 9 stock tiles/);
+  assert.equal(quote.grid.jointArea, 0.0108);
+  const withSpare = calculate('tile', { ...inputs, scope: 'full', extraTiles: 1 });
+  assert.deepEqual(withSpare.lines.map(line => line.qty), [10, 1, 1, 2.25]);
+  assert.equal(calculate('tile', { ...inputs, tileLayout: 'area' }).lines[0].qty, 7);
+});
+
+test('the straight grid reuses strips and corners while accounting for the blade width', () => {
+  const inputs = { ...values('tile'), tileLayout: 'grid' };
+  const strip = calculate('tile', { ...inputs, length: 1.203, width: 0.25 });
+  assert.equal(strip.lines[0].qty, 1);
+  assert.equal(strip.grid.reusedCuts, 1);
+  assert.deepEqual(strip.grid.offcuts, [{ length: 600, width: 96, count: 1 }]);
+
+  const halfTile = { ...inputs, length: 1.203, width: 0.3 };
+  assert.equal(calculate('tile', halfTile).lines[0].qty, 2);
+  assert.equal(calculate('tile', { ...halfTile, bladeWidth: 0 }).lines[0].qty, 1);
+
+  const corner = calculate('tile', { ...inputs, length: 0.803, width: 0.803 });
+  assert.equal(corner.lines[0].qty, 3);
+  assert.equal(corner.grid.fullTiles, 1);
+  assert.equal(corner.grid.cutPieces, 3);
+  assert.equal(corner.grid.reusedCuts, 1);
+});
+
+test('an exact straight-grid fit adds no edge cuts or grout outside the tile', () => {
+  const grid = { ...values('tile'), tileLayout: 'grid', scope: 'full' };
+  const exact = calculate('tile', { ...grid, length: 1.203, width: 0.6 });
+  assert.equal(exact.grid.fullTiles, 2);
+  assert.equal(exact.grid.cutPieces, 0);
+  assert.deepEqual(exact.grid.offcuts, []);
+  const single = calculate('tile', { ...grid, length: 0.6, width: 0.6 });
+  assert.equal(single.grid.jointArea, 0);
+  assert.deepEqual(single.lines.map(line => line.name), ['Ceramic floor tile', 'Tile adhesive, 25 kg', 'Tile installation labor']);
+});
+
 test('paint packages use their own coverage and omit optional materials when set to zero', () => {
   const inputs = { ...values('paint'), scope: 'full', length: 5, height: 4 };
   const full = calculate('paint', inputs);
@@ -156,6 +203,50 @@ test('rebar stock mode counts whole cuts per bar and prices full stock weight', 
   const longCuts = calculate('steel', { ...inputs, pieceCount: 9, cutLength: 3.4, waste: 0 });
   assert.equal(longCuts.value, 9);
   assert.throws(() => calculate('steel', { ...inputs, cutLength: 6.1 }), { field: 'cutLength', message: /stock bar length/ });
+});
+
+test('nine unjoined 2 m pipe cuts use nine 3 m lengths and leave nine 1 m offcuts', () => {
+  const inputs = { ...values('pipe'), scope: 'stock', stockLength: 3, cutLength: 2, pieceCount: 9 };
+  const quote = calculate('pipe', inputs);
+  assert.equal(quote.lines[0].qty, 9);
+  assert.equal(quote.cutPlan.bladeLoss, 0);
+  assert.equal(quote.cutPlan.leftover, 9);
+  assert.deepEqual(quote.cutPlan.patterns, [{ count: 9, leftover: 1, bladeLoss: 0, cuts: [{ length: 2, count: 1 }] }]);
+  assert.match(quote.method, /Order 9 pipe lengths/);
+});
+
+test('six 2 m rebar cuts with a 3 mm blade use three 6 m stock bars', () => {
+  const inputs = { ...values('steel'), scope: 'stock', cutLength: 2, pieceCount: 6, stockLength: 6, bladeWidth: 3, waste: 0 };
+  const quote = calculate('steel', inputs);
+  assert.equal(quote.value, 3);
+  assert.equal(quote.lines[0].qty, 16);
+  assert.equal(quote.cutPlan.bladeLoss, 0.018);
+  assert.equal(quote.cutPlan.leftover, 5.982);
+  assert.deepEqual(quote.cutPlan.patterns, [{ count: 3, leftover: 1.994, bladeLoss: 0.006, cuts: [{ length: 2, count: 2 }] }]);
+  assert.equal(calculate('steel', { ...inputs, bladeWidth: 0 }).value, 2);
+});
+
+test('mixed cut groups use the leftover stock, including an exact final piece', () => {
+  const inputs = { ...values('pipe'), scope: 'stock', cutRows: 2, cutLength: 2, pieceCount: 9,
+    cutLength2: 0.997, pieceCount2: 7, bladeWidth: 3 };
+  const quote = calculate('pipe', inputs);
+  assert.equal(quote.value, 9);
+  assert.equal(quote.cutPlan.bladeLoss, 0.027);
+  assert.equal(quote.cutPlan.leftover, 1.994);
+  assert.deepEqual(quote.cutPlan.patterns, [
+    { count: 7, leftover: 0, bladeLoss: 0.003, cuts: [{ length: 2, count: 1 }, { length: 0.997, count: 1 }] },
+    { count: 2, leftover: 0.997, bladeLoss: 0.003, cuts: [{ length: 2, count: 1 }] },
+  ]);
+  assert.match(quote.inputs, /Group 2 Cut length 0.997 m/);
+  assert.throws(() => calculate('pipe', { ...inputs, cutLength2: 2.999 }), { field: 'cutLength2' });
+  assert.throws(() => calculate('pipe', { ...inputs, cutRows: 13 }), /Use 1 to 12 cut groups/);
+});
+
+test('large repeated cuts are grouped and a full stock length requires no saw cut', () => {
+  const inputs = { ...values('steel'), scope: 'stock', cutLength: 6, pieceCount: 100000, bladeWidth: 3, waste: 0 };
+  const quote = calculate('steel', inputs);
+  assert.equal(quote.value, 100000);
+  assert.deepEqual(quote.cutPlan.patterns, [{ count: 100000, leftover: 0, bladeLoss: 0, cuts: [{ length: 6, count: 1 }] }]);
 });
 
 test('new quotes use the local rate while previous lines keep their saved rate', () => {

@@ -8,6 +8,7 @@ const lightColors = {
   top: '#d5e2f3',
   front: '#a9bfdc',
   side: '#849fc7',
+  cut: '#ffcd74',
 };
 
 const darkColors = {
@@ -18,9 +19,10 @@ const darkColors = {
   top: '#42628b',
   front: '#315078',
   side: '#243e64',
+  cut: '#a36517',
 };
 
-export function drawSketch(canvas, kind, values, dark) {
+export function drawSketch(canvas, kind, values, dark, grid) {
   const sketchColors = dark ? darkColors : lightColors;
   const ctx = canvas.getContext('2d');
   const { width, height } = canvas;
@@ -59,7 +61,36 @@ export function drawSketch(canvas, kind, values, dark) {
     ctx.fillText(label, 0, 0);
     ctx.restore();
   };
-  if (kind === 'wall' || kind === 'paint') {
+  if (kind === 'tile-grid') {
+    if (!grid) return;
+    const scale = Math.min(448 / values.length, 145 / values.width) / 1000;
+    const spanX = values.length * 1000 * scale;
+    const spanY = values.width * 1000 * scale;
+    const x = (width - spanX) / 2;
+    const y = 25 + (145 - spanY) / 2;
+    ctx.fillStyle = sketchColors.top;
+    ctx.fillRect(x, y, spanX, spanY);
+    ctx.fillStyle = sketchColors.cut;
+    const cutWidth = grid.x.partial * scale;
+    const cutHeight = grid.y.partial * scale;
+    ctx.fillRect(x + spanX - cutWidth, y, cutWidth, spanY);
+    ctx.fillRect(x, y + spanY - cutHeight, spanX, cutHeight);
+
+    const joint = values.jointWidth / 2;
+    for (let i = 1; grid.x.joints <= 40 && i <= grid.x.joints; i += 1) {
+      const position = x + (i * grid.x.pitch - joint) * scale;
+      line([[position, y], [position, y + spanY]], sketchColors.stroke, 1);
+    }
+    for (let i = 1; grid.y.joints <= 40 && i <= grid.y.joints; i += 1) {
+      const position = y + (i * grid.y.pitch - joint) * scale;
+      line([[x, position], [x + spanX, position]], sketchColors.stroke, 1);
+    }
+    ctx.strokeStyle = sketchColors.stroke;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, spanX, spanY);
+    dimension([x, y + spanY + 13], [x + spanX, y + spanY + 13], mark(values.length, 'm'), [0, 22]);
+    dimension([x + spanX + 13, y], [x + spanX + 13, y + spanY], mark(values.width, 'm'), [13, 0]);
+  } else if (kind === 'wall' || kind === 'paint') {
     face([[109, 51], [428, 51], [428, 188], [109, 188]], sketchColors.top);
     if (kind === 'wall') {
       for (let y = 78, row = 0; y < 189; y += 27, row += 1) {

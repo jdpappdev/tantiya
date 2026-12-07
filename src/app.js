@@ -1,5 +1,5 @@
 import { costType, costTypes, projectCosting } from './costing.js';
-import { assemblies, assemblyAllowance, calculatorFields, calculators, takeoffTools, calculate, cents, date, isUsedField, number, php, priceFor, starterPrices, starterSource, total, uid } from './estimate.js';
+import { assemblies, assemblyAllowance, calculatorFields, calculators, takeoffTools, calculate, cents, cutGroupFields, date, isUsedField, maxCutRows, number, php, priceFor, starterPrices, starterSource, total, uid } from './estimate.js';
 import { load, save, readBackup, mergeBackup } from './storage.js';
 import { createClientQuotePdf, download, exportExcel, exportPdf } from './exports.js';
 import { quoteLimits, validQuoteDetails } from './client-quote.js';
@@ -139,9 +139,21 @@ function fieldHtml(field, value) {
     ? `<label class="field" for="${id}"><span>${field.label}</span><select name="${field.key}" id="${id}" aria-describedby="${describedBy}">
       ${field.options.map(([key, label]) => `<option value="${key}" ${key === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`
     : numeric(id, field.label, value, { ...field, describedBy });
-  return `<div class="measure-field${field.key === 'scope' ? ' measure-scope' : ''}">${control}
+  return `<div class="measure-field${['scope', 'tileLayout'].includes(field.key) ? ' measure-mode' : ''}">${control}
     ${field.hint ? `<small class="input-hint" id="${id}-hint">${field.hint}</small>` : ''}
     <small class="input-feedback" id="${id}-feedback" hidden></small></div>`;
+}
+
+function cutListInputs(fields, values) {
+  const rowCount = values.cutRows ?? 1;
+  const rows = Array.from({ length: rowCount }, (_, index) => {
+    const row = index + 1;
+    const inputs = fields.filter(field => field.cutRow === row).map(field => fieldHtml(field, values[field.key])).join('');
+    return `<fieldset class="cut-group"><legend>Cut group ${row}</legend><div class="form-grid">${inputs}</div>
+      ${rowCount > 1 ? button(`Remove <span class="sr-only">cut group ${row}</span>`, 'remove-cut-group', row, 'text-button') : ''}</fieldset>`;
+  }).join('');
+  return `<section class="cut-groups" aria-labelledby="cut-groups-title"><h3 id="cut-groups-title">Cuts needed</h3>
+    ${rows}${rowCount < maxCutRows ? button('Add cut group', 'add-cut-group') : `<p class="input-hint">${maxCutRows} cut groups added.</p>`}</section>`;
 }
 
 function calculator() {
@@ -149,6 +161,8 @@ function calculator() {
   const assembly = assemblies[tool];
   const values = drafts[tool];
   const fields = calculatorFields(calc, values);
+  const gridSelected = tool === 'tile' && values.tileLayout === 'grid';
+  const cutListSelected = calc.cutList && values.scope === 'stock';
   const renderFields = group => group.map(field => fieldHtml(field, values[field.key])).join('');
   const detailed = fields.filter(field => field.detailed);
   const picker = (tools, label) => `<div role="group" aria-label="${label}">${Object.entries(tools).map(([id, item]) =>
@@ -167,13 +181,14 @@ function calculator() {
         <div class="panel-heading"><div><p class="eyebrow">${calc.trade}</p><h2 id="measure-title">${calc.name}</h2><p>${calc.desc}</p></div>
           <span class="tag">${assembly ? 'Per m²' : 'Metric'}</span></div>
         <form id="measure-form" aria-labelledby="measure-title"><div class="form-grid">
-          ${renderFields(fields.filter(field => !field.detailed))}
+          ${renderFields(fields.filter(field => !field.detailed && !field.cutRow))}
         </div>
         ${detailed.length ? `<details class="calculator-settings"><summary>${calc.settings}</summary>
           <p>${calc.settingsHint}</p>
           <div class="form-grid">${renderFields(detailed)}</div></details>` : ''}
+        ${cutListSelected ? cutListInputs(fields, values) : ''}
         <div class="measure-actions">${button('Reset inputs', 'reset', '', 'text-button')}</div></form>
-        ${assembly ? '' : '<div class="blueprint"><canvas width="560" height="245" aria-hidden="true"></canvas><span>QUANTITY SKETCH</span></div>'}
+        ${assembly || cutListSelected ? '' : `<div class="blueprint"><canvas width="560" height="245" aria-hidden="true"></canvas><span>${gridSelected ? 'STRAIGHT-GRID PLAN' : 'QUANTITY SKETCH'}</span></div>`}
         ${recipe}
       </section>
       <section class="panel result" aria-labelledby="result-title">
@@ -202,16 +217,55 @@ function quantityBreakdown(lines) {
   }).join('');
 }
 
+function tileLayoutBreakdown(grid) {
+  const pieces = items => items.length ? `<ul>${items.map(piece =>
+    `<li>${number(piece.count)} <span>of</span> ${number(piece.length, 3)} × ${number(piece.width, 3)} mm</li>`).join('')}</ul>` : '<p>None</p>';
+  return `<section class="tile-layout" aria-labelledby="tile-layout-title">
+    <h3 id="tile-layout-title">Straight-grid breakdown</h3>
+    <dl class="tile-counts">
+      <div><dt class="tile-key-full">Full tiles</dt><dd>${number(grid.fullTiles)}</dd></div>
+      <div><dt class="tile-key-cut">Cut pieces</dt><dd>${number(grid.cutPieces)}</dd></div>
+      <div><dt>Cuts from offcuts</dt><dd>${number(grid.reusedCuts)}</dd></div>
+    </dl>
+    <div class="tile-piece-lists">
+      <div><h4>Pieces to cut</h4>${pieces(grid.cuts)}</div>
+      <div><h4>Offcuts left for reuse</h4>${pieces(grid.offcuts)}</div>
+    </div>
+    <p>Sizes are length × width. The grid starts at one corner and reuses offcuts in the same orientation.</p>
+  </section>`;
+}
+
+function cutListBreakdown(plan) {
+  const loss = value => `${number(value * 1000, 3)} mm`;
+  const length = value => `${number(value, 6)} m`;
+  const headings = ['Stock pieces', 'Cuts per piece', 'Blade loss per piece', 'Leftover per piece'];
+  const rows = plan.patterns.map(pattern => `<tr><th scope="row">${number(pattern.count)} × ${length(plan.stockLength)}</th>
+    <td>${pattern.cuts.map(cut => `${number(cut.count)} × ${length(cut.length)}`).join('<br>')}</td>
+    <td>${loss(pattern.bladeLoss)}</td><td>${length(pattern.leftover)}</td></tr>`).join('');
+  return `<section class="cut-plan" aria-labelledby="cut-plan-title"><h3 id="cut-plan-title">Stock cut list</h3>
+    <dl class="tile-counts">
+      <div><dt>Stock pieces</dt><dd>${number(plan.stockCount)}</dd></div>
+      <div><dt>Total blade loss</dt><dd>${loss(plan.bladeLoss)}</dd></div>
+      <div><dt>Reusable leftovers</dt><dd>${length(plan.leftover)}</dd></div>
+    </dl>
+    ${tableRegion('Cuts and leftovers per stock piece', `<table><thead><tr>${headings.map(column).join('')}</tr></thead><tbody>${rows}</tbody></table>`)}
+    <p>Identical stock pieces share a row. The plan fits longer cuts first and uses leftover space for smaller cuts.</p>
+  </section>`;
+}
+
 function refreshQuote() {
   const form = document.querySelector('#measure-form');
   const values = Object.fromEntries(Array.from(form.elements)
     .filter(input => input.name)
     .map(input => [input.name, input.type === 'number' ? input.valueAsNumber : input.value]));
+  if (takeoffTools[tool].cutList && values.scope === 'stock') values.cutRows = drafts[tool].cutRows ?? 1;
   for (const field of calculatorFields(takeoffTools[tool], values)) {
     if (field.quantityKey) form.elements.namedItem(field.key).disabled = !isUsedField(field, values);
   }
   const assembly = assemblies[tool];
-  if (!assembly) drawSketch(document.querySelector('canvas'), calculators[tool].sketch, values, isDark());
+  const canvas = assembly ? null : document.querySelector('canvas');
+  const gridSelected = tool === 'tile' && values.tileLayout === 'grid';
+  if (canvas && !gridSelected) drawSketch(canvas, calculators[tool].sketch, values, isDark());
   const output = document.querySelector('#estimate-result');
   const add = document.querySelector('[data-action="add"]');
   const breakdown = document.querySelector('#quantity-breakdown');
@@ -226,6 +280,7 @@ function refreshQuote() {
     quote = calculate(tool, values, state.prices);
     if (quote.lines.some(line => !validAmount(line))) throw new Error('Use smaller dimensions or divide the takeoff into separate work items.');
     if (!assembly) document.querySelector('#estimate-method').textContent = quote.method;
+    if (gridSelected) drawSketch(canvas, 'tile-grid', values, isDark(), quote.grid);
     const labor = quote.lines.filter(line => line.costType === 'Labor');
     const materials = quote.lines.filter(line => costType(line) === 'Materials');
     const mixedCosts = assembly || labor.length > 0;
@@ -239,12 +294,13 @@ function refreshQuote() {
           const rateLabel = line.costType === 'Labor' ? 'Labor allowance' : (line.source.startsWith('Local') ? 'Local rate' : 'Starter rate');
           return `<tr><th scope="row">${escape(line.name)}<small>${php(line.rate)} / ${line.unit} · ${rateLabel}</small></th>
             <td>${number(line.qty, 4)} ${line.unit}</td><td>${php(cents(line) / 100)}</td></tr>`;
-        }).join('')}</tbody></table>`)}`;
+        }).join('')}</tbody></table>`)}${quote.grid ? tileLayoutBreakdown(quote.grid) : ''}${quote.cutPlan ? cutListBreakdown(quote.cutPlan) : ''}`;
     breakdown.hidden = false;
     breakdown.querySelector('ul').innerHTML = quantityBreakdown(quote.lines);
     add.disabled = false;
   } catch (error) {
     quote = undefined;
+    if (gridSelected) drawSketch(canvas, 'tile-grid', values, isDark());
     add.disabled = true;
     breakdown.hidden = true;
     document.querySelector('#estimate-status').textContent = '';
@@ -705,8 +761,30 @@ const actions = {
   },
   reset: () => {
     for (const field of takeoffTools[tool].fields) drafts[tool][field.key] = field.value;
+    if (takeoffTools[tool].cutList) drafts[tool].cutRows = 1;
     render();
     app.querySelector('[data-action="reset"]').focus();
+  },
+  'add-cut-group': () => {
+    const draft = drafts[tool];
+    draft.cutRows = (draft.cutRows ?? 1) + 1;
+    const [length, count] = cutGroupFields(draft.cutRows);
+    draft[length.key] = '';
+    draft[count.key] = count.value;
+    render();
+    document.getElementById('dimension-' + length.key).focus();
+  },
+  'remove-cut-group': value => {
+    const draft = drafts[tool];
+    const row = Number(value);
+    for (let index = row; index < draft.cutRows; index += 1) {
+      const next = cutGroupFields(index + 1);
+      cutGroupFields(index).forEach((field, position) => { draft[field.key] = draft[next[position].key]; });
+    }
+    draft.cutRows -= 1;
+    render();
+    const [length] = cutGroupFields(Math.min(row, draft.cutRows));
+    document.getElementById('dimension-' + length.key).focus();
   },
   add: addQuote,
   'open-project': value => go('projects', value),
@@ -802,9 +880,9 @@ document.addEventListener('click', event => {
 app.addEventListener('input', event => {
   if (event.target.form?.id !== 'measure-form') return;
   drafts[tool][event.target.name] = event.target.value;
-  if (event.target.name === 'scope') {
+  if (event.target.name === 'scope' || event.target.name === 'tileLayout') {
     render();
-    app.querySelector('#dimension-scope').focus();
+    document.getElementById(event.target.id).focus();
     return;
   }
   refreshQuote();

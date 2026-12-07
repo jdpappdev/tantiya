@@ -19,7 +19,11 @@ Calculators cover concrete slabs, block walls, rebar weight, floor tiles, ceilin
 
 **Ceiling estimate** supports a boards-only takeoff and a full ceiling estimate for a flat rectangular room. Choose gypsum or fiber cement board. For the full estimate, use the framing, fixings, and labor settings to match your drawings and stock sizes. The estimate includes separate material and labor amounts and saves each component as its own BOQ line.
 
-Use **Estimate scope** for detailed tiles, paint, roofing, and masonry, or for a site-mix slab. Enter the product coverage, material yields, and labor rates for your job. **Rebar weight** can also estimate stock bars for one repeated cut size using the entered stock length.
+Use **Estimate scope** for detailed tiles, paint, roofing, and masonry, or for a site-mix slab. Enter the product coverage, material yields, and labor rates for your job.
+
+In **Floor tiles**, choose **Straight-grid layout** under **Tile quantity method** for a rectangular room with an edge-start grid. The count includes whole tiles, cuts, and offcuts that fit without rotating the tile. Enter the grout joint and blade widths, then add spare tiles if needed.
+
+In **Pipe run** or **Rebar weight**, choose **Cut list from stock** under **Quantity basis**. Enter the supplier’s stock length, blade width, and a cut group for each finished length and piece count. The plan groups identical stock pieces and shows the cuts, blade loss, and any leftovers. Rebar prices the full stock weight. Set the rebar waste allowance to zero to plan exactly the listed pieces.
 
 ## Reuse a work assembly
 

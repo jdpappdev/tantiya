@@ -118,7 +118,7 @@ main { padding: 33px clamp(18px, 3.2vw, 52px) 34px; max-width: 1580px; margin-in
 .measure-actions { padding-top: 9px; text-align: right; }
 .measure #measure-form { margin-top: 14px; }
 .measure-field { min-width: 0; }
-.measure-scope { grid-column: 1 / -1; }
+.measure-mode { grid-column: 1 / -1; }
 .input-hint, .input-feedback { display: block; margin-top: 4px; font-size: .74rem; }
 .input-hint { color: var(--muted); }
 .input-feedback { color: var(--danger); }
@@ -126,6 +126,11 @@ main { padding: 33px clamp(18px, 3.2vw, 52px) 34px; max-width: 1580px; margin-in
 .calculator-settings { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; }
 .calculator-settings summary { cursor: pointer; color: var(--slate); font-size: .82rem; font-weight: 800; }
 .calculator-settings p { margin: 7px 0 10px; color: var(--muted); font-size: .76rem; }
+.cut-groups { margin-top: 16px; }
+.cut-groups h3 { margin: 0 0 6px; font-size: .92rem; }
+.cut-group { min-width: 0; margin: 0 0 10px; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.cut-group legend { padding-inline: 4px; color: var(--slate); font-size: .78rem; font-weight: 800; }
+.cut-group .text-button { display: block; margin: 4px 0 0 auto; }
 .assembly-recipe { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .assembly-recipe h3 { margin: 0; font-size: .85rem; }
 .assembly-recipe dl { margin: 6px 0 0; }
@@ -138,6 +143,31 @@ main { padding: 33px clamp(18px, 3.2vw, 52px) 34px; max-width: 1580px; margin-in
 .net { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; border-top: 1px solid #516583; padding-top: 10px; margin-top: 3px; font-size: .81rem; }
 .net b, td { font-variant-numeric: tabular-nums; }
 .result .table-scroll { margin: 0 0 15px; }
+.tile-layout, .cut-plan { margin: 0 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; font-size: .8rem; }
+.tile-layout h3, .tile-layout h4 { margin: 0; color: var(--ink); }
+.tile-layout h3 { font-size: .92rem; }
+.tile-layout h4 { font-size: .8rem; }
+.tile-layout p { color: var(--muted); }
+.tile-layout > p { margin-top: 10px; }
+.tile-counts, .tile-piece-lists { display: flex; flex-wrap: wrap; gap: 10px 14px; }
+.tile-counts { margin: 8px 0 10px; color: var(--slate); }
+.tile-counts > div { flex: 1 1 80px; }
+.tile-counts dd { margin: 1px 0 0; font: 700 1.2rem/1.2 var(--mono); color: var(--ink); overflow-wrap: anywhere; }
+.tile-key-full::before, .tile-key-cut::before {
+  content: ''; display: inline-block; width: .72em; height: .72em; margin-inline-end: .4em;
+  border: 1px solid var(--control-edge); border-radius: 2px;
+}
+.tile-key-full::before { background: light-dark(#d5e2f3, #42628b); }
+.tile-key-cut::before { background: light-dark(#ffcd74, #a36517); }
+.tile-piece-lists { border-top: 1px solid var(--line); padding-top: 8px; }
+.tile-piece-lists > div { flex: 1 1 120px; }
+.tile-piece-lists ul { margin: 2px 0 0; padding: 0; list-style: none; color: var(--slate); font-variant-numeric: tabular-nums; }
+.cut-plan h3 { margin: 0; font-size: .92rem; }
+.cut-plan p { color: var(--muted); }
+.cut-plan .table-scroll { margin-bottom: 8px; }
+.cut-plan table { font-size: .76rem; }
+.cut-plan th, .cut-plan td { padding: 7px 4px; overflow-wrap: anywhere; }
+.cut-plan thead th { white-space: normal; }
 .quantity-breakdown { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 6px; font-size: .82rem; }
 .quantity-breakdown summary { padding: 9px 11px; cursor: pointer; color: var(--slate); font-weight: 800; }
 .quantity-breakdown ul { display: grid; gap: 8px; margin: 0; padding: 0 11px 9px; list-style: none; }
