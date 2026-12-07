@@ -1,9 +1,8 @@
-import { priceFor, starterPrices } from './estimate.js';
+import { priceCatalog, priceFor } from './estimate.js';
 
 export const supplierHeaders = ['Material', 'Unit', 'Unit rate (PHP)'];
 const maxRows = 500;
 const normalize = value => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-const catalog = new Map(starterPrices.flatMap(item => [[normalize(item.id), item], [normalize(item.name), item]]));
 
 function unitKey(value) {
   const unit = normalize(value);
@@ -96,6 +95,13 @@ function rateValue(cell) {
 }
 
 export function analyzeSupplierRows(rows, prices) {
+  const catalog = new Map();
+  for (const item of priceCatalog(prices)) {
+    const name = normalize(item.name);
+    const id = normalize(item.id);
+    catalog.set(name, catalog.has(name) && catalog.get(name)?.id !== item.id ? null : item);
+    catalog.set(id, item);
+  }
   const [header, ...data] = rows;
   const names = header?.cells.map(cell => normalize(String(cellValue(cell) ?? ''))) ?? [];
   const column = aliases => {
@@ -119,7 +125,7 @@ export function analyzeSupplierRows(rows, prices) {
     const item = catalog.get(normalize(material));
     const rate = rateValue(rateCell);
     const issues = [];
-    if (!item) issues.push(material ? 'Unknown material' : 'Missing material');
+    if (!item) issues.push(item === null ? 'Ambiguous product name. Use the template ID.' : material ? 'Unknown material' : 'Missing material');
     if (!unit) issues.push('Missing unit');
     else if (item && unitKey(unit) !== unitKey(item.unit)) issues.push('Unit mismatch');
     if (rate === null) issues.push(rateCell == null || rateCell === '' ? 'Missing rate' : 'Invalid PHP rate');

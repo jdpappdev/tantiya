@@ -1,6 +1,7 @@
 import { costTypes } from './costing.js';
 import { validQuoteDetails } from './client-quote.js';
 import { cents, starterPrices, uid } from './estimate.js';
+import { validProduct } from './product-rates.js';
 
 // The persisted key and file format predate the shorter brand name.
 const key = 'tantiya-works.workspace.v1';
@@ -15,7 +16,7 @@ const validLine = line => line && isId(line.id) && isText(line.name, 160) &&
   isNumber(line.qty, 0.0001, 1e9) && hasPrecision(line.qty, 4) &&
   isNumber(line.rate, 0, 1e9) && hasPrecision(line.rate, 2) && cents(line) <= 1e12;
 const validSection = section => section && isId(section.id) && isText(section.name, 120) &&
-  isText(section.inputs, 1000, 0) && isText(section.method, 1000, 0) &&
+  isText(section.inputs, 3000, 0) && isText(section.method, 1000, 0) &&
   Array.isArray(section.lines) && section.lines.length > 0 && section.lines.every(validLine) &&
   new Set(section.lines.map(line => line.id)).size === section.lines.length;
 const validEstimate = estimate => estimate && isText(estimate.name, 120) &&
@@ -36,8 +37,8 @@ export function readBackup(json) {
     !Array.isArray(backup.projects) || !backup.projects.every(validProject) ||
     new Set(backup.projects.map(project => project.id)).size !== backup.projects.length ||
     !backup.prices || typeof backup.prices !== 'object' || Array.isArray(backup.prices) ||
-    !Object.entries(backup.prices).every(([id, price]) => starterPrices.some(item => item.id === id) &&
-      price && isNumber(price.rate, 0, 1e9) && hasPrecision(price.rate, 2) && isText(price.note, 160, 0) && isDate(price.date))) {
+    !Object.entries(backup.prices).every(([id, price]) => price && (starterPrices.some(item => item.id === id) || validProduct(id, price)) &&
+      isNumber(price.rate, 0, 1e9) && hasPrecision(price.rate, 2) && isText(price.note, 160, 0) && isDate(price.date))) {
     throw new Error('Choose a valid Tantiya backup file.');
   }
   return backup;

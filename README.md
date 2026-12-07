@@ -11,7 +11,7 @@ Download the **tantiya-offline** artifact from a successful **Build and test** r
 To try a filled-in estimate, open **Projects → Load sample project**. The sample is editable and uses the bundled starter rates. Opening it again keeps your edits.
 
 1. Open **Calculators**, choose a work type, and enter your measurements. Open **How quantities were calculated** to see base quantities, waste, and rounding as you edit the estimate.
-2. Open **Price book** to replace a starter rate with a supplier quote. The book uses illustrative Philippine peso allowances. You can record a supplier or price note with each local override.
+2. Open **Price book** to replace a starter rate or add a product rate with its size, coverage, or stock length. Select the product from the matching calculator to use its specifications and quoted rate together. Starter prices are illustrative Philippine peso allowances.
 3. Choose **Add to project** to create a project or add a takeoff to an existing one. The BOQ keeps each line's quantity, rate, and source as saved. Edit a BOQ line directly if its rate changes. Use **Manual item** for labor, delivery, additional materials, or other costs.
 4. In the project, download the PDF or an editable Excel workbook. The workbook has quantity and rate cells, line amount and total formulas, and a separate **Estimate basis** sheet.
 
@@ -19,15 +19,19 @@ Calculators cover concrete slabs, block walls, rebar weight, floor tiles, ceilin
 
 **Ceiling estimate** supports a boards-only takeoff and a full ceiling estimate for a flat rectangular room. Choose gypsum or fiber cement board. For the full estimate, use the framing, fixings, and labor settings to match your drawings and stock sizes. The estimate includes separate material and labor amounts and saves each component as its own BOQ line.
 
+Set **Framing layout** to **Set edge offsets** to place the first and last furring runs and carrying channels from opposite walls. Enter the specified splice overlap separately for each framing material. When overlap is entered and required, stock quantities use full lengths before the final cut in each run.
+
 Use **Estimate scope** for detailed tiles, paint, roofing, and masonry, or for a site-mix slab. Enter the product coverage, material yields, and labor rates for your job.
 
 In **Floor tiles**, choose **Straight-grid layout** under **Tile quantity method** for a rectangular room with an edge-start grid. The count includes whole tiles, cuts, and offcuts that fit without rotating the tile. Enter the grout joint and blade widths, then add spare tiles if needed.
 
 In **Pipe run** or **Rebar weight**, choose **Cut list from stock** under **Quantity basis**. Enter the supplier’s stock length, blade width, and a cut group for each finished length and piece count. The plan groups identical stock pieces and shows the cuts, blade loss, and any leftovers. Rebar prices the full stock weight. Set the rebar waste allowance to zero to plan exactly the listed pieces.
 
+Ready-mix orders can use a supplier minimum and order increment. Roofing rounds each rectangular slope before adding the sheets together. Wire runs can combine several routes of one conductor size, with an extra length per wire for drops or terminations. Pipe estimates accept a fitting count and unit rate.
+
 ## Reuse a work assembly
 
-Open **Calculators → Block wall assembly**, enter the net wall area in m², and set the labor rate per person-day. The 4-inch hollow-block template scales blocks, mortar cement and sand, and laying labor using the illustrative allowances shown in the worksheet. Materials use the current Price book. **Add assembly to project** saves the preview as one BOQ work item with its component rates, quantities, and calculation basis.
+Open **Calculators → Block wall assembly**, enter the net wall area in m², and set the labor rate per person-day. The assembly and detailed Block wall calculator share starter block dimensions and mortar yields. Adjust the module, cement bag weight, and mortar waste for the job. The assembly covers laying mortar and labor. **Add assembly to project** saves the preview as one BOQ work item with its component rates, quantities, and calculation basis.
 
 ## Import supplier prices
 

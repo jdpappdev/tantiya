@@ -3,6 +3,7 @@ import test from 'node:test';
 import { calculators, calculate, cents, total } from '../src/estimate.js';
 import { projectCosting } from '../src/costing.js';
 import { mergeBackup, readBackup } from '../src/storage.js';
+import { analyzeSupplierRows, parseSupplierCsv } from '../src/supplier-import.js';
 
 const samples = {
   slab: { quantities: [3.15], amount: 17325 },
@@ -98,6 +99,43 @@ test('full ceiling separates materials from labor and recalculates the framing g
   assert.doesNotMatch(boards.inputs, /Hanger spacing|Installation labor/);
 });
 
+test('a 6 by 4 m ceiling with 100 mm edge offsets and 400 mm spacing has 11 furring runs', () => {
+  const inputs = { ...values('ceiling'), length: 6, width: 4, framingLayout: 'offsets',
+    furringFirstEdge: 100, furringLastEdge: 100, carryingFirstEdge: 100, carryingLastEdge: 100, waste: 0 };
+  const quote = calculate('ceiling', inputs);
+  assert.equal(quote.framing.furringRows, 11);
+  assert.equal(quote.framing.carryingRows, 6);
+  assert.equal(quote.lines.find(line => line.id === 'ceilingFurring').qty, 17);
+  assert.equal(quote.lines.find(line => line.id === 'ceilingClip').qty, 66);
+  assert.match(quote.method, /11 furring runs/);
+  assert.match(quote.inputs, /First furring offset 100 mm/);
+  assert.equal(calculate('ceiling', { ...inputs, framingLayout: 'spacing' }).framing.furringRows, 10);
+  assert.equal(calculate('ceiling', { ...inputs, furringFirstEdge: 160, furringLastEdge: 240 }).framing.furringRows, 10);
+  assert.equal(calculate('ceiling', { ...inputs, furringFirstEdge: 2000, furringLastEdge: 2000 }).framing.furringRows, 1);
+  assert.throws(() => calculate('ceiling', { ...inputs, furringLastEdge: 4000 }), { field: 'furringLastEdge' });
+});
+
+test('ceiling splices add overlap and order enough stock lengths for the run cuts', () => {
+  const inputs = { ...values('ceiling'), length: 6, width: 4, framingLayout: 'offsets',
+    furringFirstEdge: 100, furringLastEdge: 100, carryingFirstEdge: 100, carryingLastEdge: 100,
+    furringSplice: 200, carryingStock: 3, carryingSplice: 100, waste: 0 };
+  const quote = calculate('ceiling', inputs);
+  const furring = quote.lines.find(line => line.id === 'ceilingFurring');
+  const carrying = quote.lines.find(line => line.id === 'ceilingCarrying');
+  assert.equal(quote.framing.furringSplices, 11);
+  assert.equal(quote.framing.furringSpliceLength, 2.2);
+  assert.equal(furring.qty, 22);
+  assert.match(furring.quantityBasis.note, /one 2.2 m end piece per run/);
+  assert.equal(quote.framing.carryingSplices, 6);
+  assert.equal(carrying.qty, 9);
+  assert.equal(calculate('ceiling', { ...inputs, waste: 10 }).lines.find(line => line.id === 'ceilingFurring').qty, 25);
+  const longer = calculate('ceiling', { ...inputs, length: 8 });
+  assert.equal(longer.framing.furringSplices, 22);
+  assert.equal(longer.lines.find(line => line.id === 'ceilingFurring').qty, 24);
+  assert.equal(calculate('ceiling', { ...inputs, length: 4 }).framing.furringSplices, 0);
+  assert.throws(() => calculate('ceiling', { ...inputs, furringSplice: 4000 }), { field: 'furringSplice' });
+});
+
 test('tiling detail converts joint volume to grout bags and prices labor by floor area', () => {
   const quote = calculate('tile', { ...values('tile'), scope: 'full' });
   assert.deepEqual(quote.lines.map(line => [line.name, line.qty]), [
@@ -161,7 +199,86 @@ test('paint packages use their own coverage and omit optional materials when set
   assert.equal(total(full.lines), 6000);
   const topcoat = calculate('paint', { ...inputs, primerCoats: 0, primerCoverage: NaN, skimCoverage: 0, skimPack: NaN, topcoatPack: 5 });
   assert.deepEqual(topcoat.lines.map(line => [line.name, line.qty]),
-    [['Water-based topcoat', 1], ['Surface preparation and painting labor', 20]]);
+    [['Water-based topcoat, 5 L', 1], ['Surface preparation and painting labor', 20]]);
+  assert.equal(topcoat.lines[0].rate, 1025);
+  assert.match(topcoat.lines[0].source, /Estimated by package size/);
+});
+
+function product(name, rate, specs) {
+  return { name, rate, specs, date: '2026-12-07', note: 'Supplier quote' };
+}
+
+test('paint package products apply their own coverage and rate and retain specs through backup and supplier preview', () => {
+  const small = 'paintTopcoat:00000000-0000-4000-a000-000000000001';
+  const big = 'paintTopcoat:00000000-0000-4000-a000-000000000002';
+  const prices = {
+    [small]: product('Acrylic finish', 525, { pack: 4, coverage: 8 }),
+    [big]: product('Acrylic finish', 1600, { pack: 16, coverage: 8 }),
+  };
+  const restored = readBackup(JSON.stringify({ format: 'tantiya-works', version: 1, projects: [], prices }));
+  const inputs = { ...values('paint'), scope: 'full', length: 5, height: 4, openings: 0, primerCoats: 0, skimCoverage: 0 };
+  const order = id => calculate('paint', { ...inputs, paintTopcoatProduct: id }, restored.prices);
+  assert.deepEqual([order(small).lines[0].qty, order(small).lines[0].rate], [2, 525]);
+  const quote = order(big);
+  assert.deepEqual([quote.lines[0].qty, quote.lines[0].rate], [1, 1600]);
+  assert.match(quote.lines[0].name, /Container size 16 L/);
+  assert.match(quote.inputs, /Litres per topcoat can 16 L/);
+  const csv = parseSupplierCsv(`Material,Unit,Unit rate (PHP)\n${big},can,1625`);
+  const [preview] = analyzeSupplierRows(csv, restored.prices);
+  assert.equal(preview.current.rate, 1600);
+  assert.equal(preview.rate, 1625);
+  assert.deepEqual(preview.issues, []);
+  restored.prices[big].rate = 1625;
+  assert.equal(quote.lines[0].rate, 1600);
+  assert.equal(order(big).lines[0].rate, 1625);
+});
+
+test('roof quantities use the priced profile cover and round each slope separately', () => {
+  const id = 'roof:00000000-0000-4000-a000-000000000003';
+  const prices = { [id]: product('Corrugated sheet', 515, { cover: 762 }) };
+  const inputs = { ...values('roof'), length: 8.2, width: 4.1, cover: 1000 };
+  assert.equal(calculate('roof', inputs).value, 9);
+  const single = calculate('roof', { ...inputs, roofProduct: id }, prices);
+  assert.equal(single.value, 11);
+  assert.deepEqual([single.lines[0].qty, single.lines[0].rate], [45.1, 515]);
+  const multi = calculate('roof', { ...inputs, roofProduct: id, slopeCount: 2, length2: 1.1, width2: 3 }, prices);
+  assert.equal(multi.value, 13);
+  assert.equal(multi.lines[0].qty, 51.1);
+  assert.match(multi.method, /Slope 2 needs 2 sheets at 3 m/);
+});
+
+test('multiple wire routes and pipe fittings use matching stock and product rates', () => {
+  const wire = 'wire:00000000-0000-4000-a000-000000000004';
+  const pipe = 'pipe:00000000-0000-4000-a000-000000000005';
+  const prices = { [wire]: product('THHN', 25, { size: 3.5 }), [pipe]: product('PVC stock', 450, { diameter: 75, stock: 6 }) };
+  const takeoff = calculate('wire', { ...values('wire'), length: 24.5, routeCount: 2, length2: 10, count2: 2, tails2: 1, wireProduct: wire }, prices);
+  assert.equal(takeoff.value, 95.5);
+  assert.deepEqual([takeoff.lines[0].qty, takeoff.lines[0].rate], [106, 25]);
+  assert.match(takeoff.lines[0].name, /3.5 mm²/);
+  const route = calculate('pipe', { ...values('pipe'), pipeProduct: pipe, fittingCount: 2, fittingRate: 30 }, prices);
+  assert.deepEqual(route.lines.map(line => [line.qty, line.rate]), [[4, 450], [2, 30]]);
+  const cut = calculate('pipe', { ...values('pipe'), scope: 'stock', pipeProduct: pipe }, prices);
+  assert.equal(cut.cutPlan.stockLength, 6);
+  assert.equal(cut.value, 3);
+});
+
+test('ready-mix respects the supplier minimum and order increment after waste', () => {
+  const quote = calculate('slab', { ...values('slab'), length: 4, width: 3, depth: 150, count: 2, concreteMinimum: 4.2, concreteIncrement: 0.25 });
+  assert.equal(quote.value, 3.6);
+  assert.equal(quote.lines[0].qty, 4.25);
+  assert(Math.abs(quote.lines[0].quantityBasis.withAllowance - 3.78) < 1e-9);
+  assert.match(quote.method, /4.2 m³ supplier minimum/);
+});
+
+test('wall and assembly share custom block modules and mortar yields with independently set waste', () => {
+  const cement = 'cement:00000000-0000-4000-a000-000000000006';
+  const rates = { [cement]: product('Portland cement', 380, { bagMass: 50 }) };
+  const measured = { blockJoint: 0, cementProduct: cement, mortarWaste: 10 };
+  const detailed = calculate('masonry', { ...values('masonry'), ...measured, scope: 'full', length: 6, height: 4, openings: 4, plasterFaces: 0, mortarWasteMode: 'separate' }, rates);
+  const assembly = calculate('blockWall', { area: 20, laborRate: 900, ...measured }, rates);
+  assert.deepEqual(detailed.lines.slice(0, 3).map(line => [line.qty, line.rate]), [[284, 22], [3, 380], [0.44, 1500]]);
+  assert.deepEqual(assembly.lines.slice(0, 3).map(line => [line.qty, line.rate]), [[284, 22], [3, 380], [0.44, 1500]]);
+  assert.match(assembly.lines[1].name, /Package weight 50 kg/);
 });
 
 test('roof accessories use the entered joint and flashing runs, with labor on the slope area', () => {

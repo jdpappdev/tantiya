@@ -126,6 +126,10 @@ main { padding: 33px clamp(18px, 3.2vw, 52px) 34px; max-width: 1580px; margin-in
 .calculator-settings { margin-top: 12px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; }
 .calculator-settings summary { cursor: pointer; color: var(--slate); font-size: .82rem; font-weight: 800; }
 .calculator-settings p { margin: 7px 0 10px; color: var(--muted); font-size: .76rem; }
+.calculator-field-group { min-width: 0; margin: 10px 0 0; padding: 7px 9px 9px; border: 1px solid var(--line); border-radius: 6px; }
+.calculator-field-group legend { padding-inline: 4px; color: var(--slate); font-size: .8rem; font-weight: 800; }
+.product-options .form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.field input[readonly] { background: var(--steel-pale); }
 .cut-groups { margin-top: 16px; }
 .cut-groups h3 { margin: 0 0 6px; font-size: .92rem; }
 .cut-group { min-width: 0; margin: 0 0 10px; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: 6px; }
@@ -143,7 +147,7 @@ main { padding: 33px clamp(18px, 3.2vw, 52px) 34px; max-width: 1580px; margin-in
 .net { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; border-top: 1px solid #516583; padding-top: 10px; margin-top: 3px; font-size: .81rem; }
 .net b, td { font-variant-numeric: tabular-nums; }
 .result .table-scroll { margin: 0 0 15px; }
-.tile-layout, .cut-plan { margin: 0 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; font-size: .8rem; }
+.tile-layout, .cut-plan, .ceiling-framing { margin: 0 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 6px; font-size: .8rem; }
 .tile-layout h3, .tile-layout h4 { margin: 0; color: var(--ink); }
 .tile-layout h3 { font-size: .92rem; }
 .tile-layout h4 { font-size: .8rem; }
@@ -162,8 +166,10 @@ main { padding: 33px clamp(18px, 3.2vw, 52px) 34px; max-width: 1580px; margin-in
 .tile-piece-lists { border-top: 1px solid var(--line); padding-top: 8px; }
 .tile-piece-lists > div { flex: 1 1 120px; }
 .tile-piece-lists ul { margin: 2px 0 0; padding: 0; list-style: none; color: var(--slate); font-variant-numeric: tabular-nums; }
-.cut-plan h3 { margin: 0; font-size: .92rem; }
-.cut-plan p { color: var(--muted); }
+.cut-plan h3, .ceiling-framing h3 { margin: 0; font-size: .92rem; }
+.cut-plan p, .ceiling-framing p { color: var(--muted); }
+.ceiling-framing .tile-counts { margin-bottom: 0; }
+.ceiling-framing p { margin-top: 7px; }
 .cut-plan .table-scroll { margin-bottom: 8px; }
 .cut-plan table { font-size: .76rem; }
 .cut-plan th, .cut-plan td { padding: 7px 4px; overflow-wrap: anywhere; }

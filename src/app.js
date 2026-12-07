@@ -1,5 +1,6 @@
 import { costType, costTypes, projectCosting } from './costing.js';
-import { assemblies, assemblyAllowance, calculatorFields, calculators, takeoffTools, calculate, cents, cutGroupFields, date, isUsedField, maxCutRows, number, php, priceFor, starterPrices, starterSource, total, uid } from './estimate.js';
+import { assemblies, assemblyAllowance, calculatorFields, calculators, takeoffTools, calculate, cents, cutGroupFields, date, isUsedField, maxCutRows, number, php, priceCatalog, priceFor, starterPrices, starterSource, total, uid } from './estimate.js';
+import { estimateProducts, productFamily, productSpecs } from './product-rates.js';
 import { load, save, readBackup, mergeBackup } from './storage.js';
 import { createClientQuotePdf, download, exportExcel, exportPdf } from './exports.js';
 import { quoteLimits, validQuoteDetails } from './client-quote.js';
@@ -125,10 +126,10 @@ function positionCalculatorPicker(scrollLeft) {
   else if (active.right > bounds.right - inset) picker.scrollLeft += active.right - bounds.right + inset;
 }
 
-function numeric(id, label, value, { key = id, unit = '', min = 0, max = 1e9, step = 'any', describedBy = '' } = {}) {
+function numeric(id, label, value, { key = id, unit = '', min = 0, max = 1e9, step = 'any', describedBy = '', locked = false } = {}) {
   return `<label class="field" for="${id}"><span>${label}</span><span class="input-wrap">
     <input id="${id}" name="${key}" type="number" inputmode="${step === 1 ? 'numeric' : 'decimal'}"
-      value="${escape(value)}" required min="${min}" max="${max}" step="${step}"${describedBy ? ` aria-describedby="${describedBy}"` : ''}>
+      value="${escape(value)}" required min="${min}" max="${max}" step="${step}"${locked ? ' readonly' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''}>
     ${unit ? `<span class="unit">${unit}</span>` : ''}</span></label>`;
 }
 
@@ -137,9 +138,9 @@ function fieldHtml(field, value) {
   const describedBy = (field.hint ? id + '-hint ' : '') + id + '-feedback';
   const control = field.options
     ? `<label class="field" for="${id}"><span>${field.label}</span><select name="${field.key}" id="${id}" aria-describedby="${describedBy}">
-      ${field.options.map(([key, label]) => `<option value="${key}" ${key === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`
+      ${field.options.map(([key, label]) => `<option value="${escape(key)}" ${key === value ? 'selected' : ''}>${escape(label)}</option>`).join('')}</select></label>`
     : numeric(id, field.label, value, { ...field, describedBy });
-  return `<div class="measure-field${['scope', 'tileLayout'].includes(field.key) ? ' measure-mode' : ''}">${control}
+  return `<div class="measure-field${['scope', 'tileLayout', 'framingLayout'].includes(field.key) ? ' measure-mode' : ''}">${control}
     ${field.hint ? `<small class="input-hint" id="${id}-hint">${field.hint}</small>` : ''}
     <small class="input-feedback" id="${id}-feedback" hidden></small></div>`;
 }
@@ -159,18 +160,23 @@ function cutListInputs(fields, values) {
 function calculator() {
   const calc = takeoffTools[tool];
   const assembly = assemblies[tool];
-  const values = drafts[tool];
+  const draft = drafts[tool];
+  const products = estimateProducts(tool, draft, state.prices);
+  const values = { ...draft, ...products.overrides };
   const fields = calculatorFields(calc, values);
   const gridSelected = tool === 'tile' && values.tileLayout === 'grid';
   const cutListSelected = calc.cutList && values.scope === 'stock';
-  const renderFields = group => group.map(field => fieldHtml(field, values[field.key])).join('');
+  const renderFields = group => group.map(field => {
+    const locked = Object.hasOwn(products.overrides, field.key);
+    return fieldHtml(locked ? { ...field, locked, hint: 'Set by the selected product.' } : field,
+      values[field.key] ?? field.value);
+  }).join('');
   const detailed = fields.filter(field => field.detailed);
+  const groups = new Set(detailed.map(field => field.group).filter(Boolean));
+  const measurementGroups = new Set(fields.filter(field => field.repeatRow).map(field => field.repeatRow));
   const picker = (tools, label) => `<div role="group" aria-label="${label}">${Object.entries(tools).map(([id, item]) =>
     `<button type="button" data-action="tool" data-value="${id}" aria-pressed="${id === tool}">${item.name}</button>`).join('')}</div>`;
-  const recipe = assembly ? `<section class="assembly-recipe" aria-label="Allowances per square metre">
-    <h3>Allowances per m²</h3><dl>${assembly.components.map(component =>
-      `<div><dt>${component.label}</dt><dd>${assemblyAllowance(component)}</dd></div>`).join('')}</dl>
-    </section>` : '';
+  const recipe = assembly ? `<section class="assembly-recipe" aria-label="Allowances per square metre"><h3>Allowances per m²</h3><dl></dl></section>` : '';
   return header('Material calculators', 'Measure the work, price the materials, and build your bill of quantities.') +
     `<section class="tool-picker" aria-label="Select a takeoff tool">
       ${picker(calculators, 'Material calculators')}
@@ -181,14 +187,22 @@ function calculator() {
         <div class="panel-heading"><div><p class="eyebrow">${calc.trade}</p><h2 id="measure-title">${calc.name}</h2><p>${calc.desc}</p></div>
           <span class="tag">${assembly ? 'Per m²' : 'Metric'}</span></div>
         <form id="measure-form" aria-labelledby="measure-title"><div class="form-grid">
-          ${renderFields(fields.filter(field => !field.detailed && !field.cutRow))}
+          ${renderFields(fields.filter(field => !field.detailed && !field.cutRow && !field.repeatRow))}
         </div>
+        ${[...measurementGroups].map(group => `<fieldset class="calculator-field-group"><legend>${calc.repeat.label} ${group}</legend>
+          <div class="form-grid">${renderFields(fields.filter(field => field.repeatRow === group))}</div></fieldset>`).join('')}
+        ${products.fields.length ? `<fieldset class="calculator-field-group product-options"><legend>Price book products</legend>
+          <div class="form-grid">${products.fields.map(field => fieldHtml(field, field.value)).join('')}</div></fieldset>` : ''}
         ${detailed.length ? `<details class="calculator-settings"><summary>${calc.settings}</summary>
           <p>${calc.settingsHint}</p>
-          <div class="form-grid">${renderFields(detailed)}</div></details>` : ''}
+          <div class="form-grid">${renderFields(detailed.filter(field => !field.group))}</div>
+          ${[...groups].map(group => `<fieldset class="calculator-field-group"><legend>${group}</legend>
+            <div class="form-grid">${renderFields(detailed.filter(field => field.group === group))}</div></fieldset>`).join('')}
+        </details>` : ''}
         ${cutListSelected ? cutListInputs(fields, values) : ''}
         <div class="measure-actions">${button('Reset inputs', 'reset', '', 'text-button')}</div></form>
-        ${assembly || cutListSelected ? '' : `<div class="blueprint"><canvas width="560" height="245" aria-hidden="true"></canvas><span>${gridSelected ? 'STRAIGHT-GRID PLAN' : 'QUANTITY SKETCH'}</span></div>`}
+        ${assembly || cutListSelected ? '' : `<div class="blueprint"><canvas width="560" height="245" aria-hidden="true"></canvas><span>${gridSelected ? 'STRAIGHT-GRID PLAN' :
+          measurementGroups.size ? `FIRST ${calc.repeat.label.toUpperCase()} SKETCH` : 'QUANTITY SKETCH'}</span></div>`}
         ${recipe}
       </section>
       <section class="panel result" aria-labelledby="result-title">
@@ -253,6 +267,18 @@ function cutListBreakdown(plan) {
   </section>`;
 }
 
+function ceilingFramingBreakdown(framing) {
+  return `<section class="ceiling-framing" aria-labelledby="framing-summary-title"><h3 id="framing-summary-title">Framing layout</h3>
+    <dl class="tile-counts">
+      <div><dt>Furring runs</dt><dd>${number(framing.furringRows)}</dd></div>
+      <div><dt>Carrying runs</dt><dd>${number(framing.carryingRows)}</dd></div>
+      <div><dt>Hangers per channel</dt><dd>${number(framing.hangersPerRow)}</dd></div>
+    </dl>
+    ${framing.furringSplices ? `<p>Furring needs ${number(framing.furringSplices)} ${framing.furringSplices === 1 ? 'splice' : 'splices'}, adding ${number(framing.furringSpliceLength, 6)} m.</p>` : ''}
+    ${framing.carryingSplices ? `<p>Carrying channels need ${number(framing.carryingSplices)} ${framing.carryingSplices === 1 ? 'splice' : 'splices'}, adding ${number(framing.carryingSpliceLength, 6)} m.</p>` : ''}
+  </section>`;
+}
+
 function refreshQuote() {
   const form = document.querySelector('#measure-form');
   const values = Object.fromEntries(Array.from(form.elements)
@@ -263,6 +289,7 @@ function refreshQuote() {
     if (field.quantityKey) form.elements.namedItem(field.key).disabled = !isUsedField(field, values);
   }
   const assembly = assemblies[tool];
+  const recipe = assembly ? document.querySelector('.assembly-recipe') : null;
   const canvas = assembly ? null : document.querySelector('canvas');
   const gridSelected = tool === 'tile' && values.tileLayout === 'grid';
   if (canvas && !gridSelected) drawSketch(canvas, calculators[tool].sketch, values, isDark());
@@ -279,7 +306,12 @@ function refreshQuote() {
   try {
     quote = calculate(tool, values, state.prices);
     if (quote.lines.some(line => !validAmount(line))) throw new Error('Use smaller dimensions or divide the takeoff into separate work items.');
-    if (!assembly) document.querySelector('#estimate-method').textContent = quote.method;
+    document.querySelector('#estimate-method').textContent = quote.method;
+    if (recipe) {
+      recipe.hidden = false;
+      recipe.querySelector('dl').innerHTML = quote.components.map(component =>
+        `<div><dt>${component.label}</dt><dd>${assemblyAllowance(component)}</dd></div>`).join('');
+    }
     if (gridSelected) drawSketch(canvas, 'tile-grid', values, isDark(), quote.grid);
     const labor = quote.lines.filter(line => line.costType === 'Labor');
     const materials = quote.lines.filter(line => costType(line) === 'Materials');
@@ -291,15 +323,18 @@ function refreshQuote() {
       <span class="net">${quote.label} <b>${number(quote.value, 4)} ${quote.unit}</b></span>${split}</div>
       ${tableRegion(tableLabel, `<table><thead><tr>${[mixedCosts ? 'Component' : 'Material', mixedCosts ? 'Quantity' : 'Order qty', 'Amount'].map(column).join('')}</tr></thead>
         <tbody>${quote.lines.map(line => {
-          const rateLabel = line.costType === 'Labor' ? 'Labor allowance' : (line.source.startsWith('Local') ? 'Local rate' : 'Starter rate');
+          const rateLabel = line.source.includes('Estimated by package size') || line.source.includes('Estimated by package weight') ? 'Scaled package allowance' :
+            line.costType === 'Labor' ? 'Labor allowance' : line.source.startsWith('Local') ? 'Local rate' : 'Starter rate';
           return `<tr><th scope="row">${escape(line.name)}<small>${php(line.rate)} / ${line.unit} · ${rateLabel}</small></th>
             <td>${number(line.qty, 4)} ${line.unit}</td><td>${php(cents(line) / 100)}</td></tr>`;
-        }).join('')}</tbody></table>`)}${quote.grid ? tileLayoutBreakdown(quote.grid) : ''}${quote.cutPlan ? cutListBreakdown(quote.cutPlan) : ''}`;
+        }).join('')}</tbody></table>`)}${quote.grid ? tileLayoutBreakdown(quote.grid) : ''}${quote.cutPlan ? cutListBreakdown(quote.cutPlan) : ''}
+      ${quote.framing ? ceilingFramingBreakdown(quote.framing) : ''}`;
     breakdown.hidden = false;
     breakdown.querySelector('ul').innerHTML = quantityBreakdown(quote.lines);
     add.disabled = false;
   } catch (error) {
     quote = undefined;
+    if (recipe) recipe.hidden = true;
     if (gridSelected) drawSketch(canvas, 'tile-grid', values, isDark());
     add.disabled = true;
     breakdown.hidden = true;
@@ -466,16 +501,16 @@ function revisionComparison(project, baseline, later) {
 
 function prices() {
   return header('Price book', 'Set the unit rates used for new estimates. Saved BOQ rates stay with their projects.',
-    button('Import supplier prices', 'import-prices', '', 'primary')) +
-    `<div class="notice"><strong>${starterSource}</strong><br>These sample rates are placeholders in Philippine pesos. Replace them with supplier quotes for your location, including any delivery or taxes you want reflected in the estimate.</div>
+    button('Add product rate', 'add-product', '', 'primary') + button('Import supplier prices', 'import-prices')) +
+    `<div class="notice"><strong>${starterSource}</strong><br>Add a product rate to keep a supplier quote with its size, coverage, or stock length. Select that product in the matching calculator.</div>
     <section class="panel price-panel">${tableRegion('Philippine peso price book', `<table class="price-table">
       <thead><tr>${['Material', 'Trade', 'Unit', 'Unit rate', 'Source', 'Action'].map(column).join('')}</tr></thead>
-      <tbody>${starterPrices.map(item => {
+      <tbody>${priceCatalog(state.prices).map(item => {
         const local = state.prices[item.id];
         const price = priceFor(item.id, state.prices);
-        return `<tr><th scope="row">${item.name}</th><td>${item.trade}</td><td>${item.unit}</td><td>${php(price.rate)}</td>
+        return `<tr><th scope="row">${escape(item.name)}</th><td>${item.trade}</td><td>${item.unit}</td><td>${php(price.rate)}</td>
           <td>${local ? escape(local.note || 'User-entered rate') + ' · ' + local.date : 'Starter allowance'}</td>
-          <td>${button('Edit<span class="sr-only"> ' + item.name + '</span>', 'edit-price', item.id, 'text-button')}</td></tr>`;
+          <td>${button('Edit<span class="sr-only"> ' + escape(item.name) + '</span>', 'edit-price', item.id, 'text-button')}</td></tr>`;
       }).join('')}</tbody></table>`)}</section>`;
 }
 
@@ -504,6 +539,38 @@ function modal(title, body, submitLabel, submit, extra = '') {
     <div class="dialog-actions">${extra}<button class="primary" type="submit">${submitLabel}</button></div></form>`;
   if (!dialog.open) dialog.showModal();
   (dialog.querySelector('input, select') || dialog.querySelector('#dialog-title')).focus();
+}
+
+function productForm(id) {
+  const existing = id ? state.prices[id] : null;
+  const family = productFamily(id) ?? 'roof';
+  const families = starterPrices.filter(item => Object.hasOwn(productSpecs, item.id));
+  const specFields = (type, values = {}) => productSpecs[type].map(spec =>
+    numeric(`product-${spec.key}`, spec.label, values[spec.key] ?? spec.value, { ...spec, key: `spec-${spec.key}` })).join('');
+  const category = families.find(item => item.id === family);
+  modal(existing ? 'Edit product rate' : 'Add product rate',
+    (existing ? `<p>${escape(category.name)}</p>` : `<label class="field">Material family<select name="family">${families.map(item =>
+      `<option value="${item.id}"${item.id === family ? ' selected' : ''}>${escape(item.name)}</option>`).join('')}</select></label>`) +
+    textField('productName', 'Product name or supplier SKU', existing?.name, 96) +
+    `<div class="form-grid" id="product-spec-fields">${specFields(family, existing?.specs)}</div>` +
+    numeric('product-price', 'Unit rate', existing?.rate ?? '', { key: 'price', unit: 'PHP', step: 0.01 }) +
+    `<p id="product-unit">Priced per ${category.unit}.</p>` +
+    textField('note', 'Supplier or price note (optional)', existing?.note, 160, false),
+    'Save product rate', fields => {
+      const type = existing ? family : fields.family;
+      if (!fields.productName.trim()) return announce('Enter a product name.');
+      const specs = Object.fromEntries(productSpecs[type].map(({ key }) => [key, Number(fields[`spec-${key}`])]));
+      const key = id ?? `${type}:${uid()}`;
+      if (change(next => {
+        if (id && !next.prices[id]) throw new Error('This product is no longer available.');
+        next.prices[key] = { name: fields.productName.trim(), specs, rate: Number(fields.price), note: fields.note.trim(), date: date() };
+      })) finish('Product rate saved.', 'edit-price', key);
+    }, existing ? button('Remove product', 'remove-product', id, 'text-button') : '');
+  dialog.querySelector('[name=family]')?.addEventListener('change', event => {
+    const type = event.target.value;
+    dialog.querySelector('#product-spec-fields').innerHTML = specFields(type);
+    dialog.querySelector('#product-unit').textContent = `Priced per ${families.find(item => item.id === type).unit}.`;
+  });
 }
 
 function supplierImport() {
@@ -549,12 +616,12 @@ function supplierPreview(rows, source) {
       if (change(next => {
         for (const row of ready) {
           const current = priceFor(row.item.id, next.prices);
-          if (current.rate !== row.current.rate || current.source !== row.current.source) {
+          if (!current || current.rate !== row.current.rate || current.source !== row.current.source || current.name !== row.current.name) {
             throw new Error('A price changed after this preview. Choose the file again to see the current rates.');
           }
         }
         const importedOn = date();
-        for (const row of ready) next.prices[row.item.id] = { rate: row.rate, note: source, date: importedOn };
+        for (const row of ready) next.prices[row.item.id] = { ...next.prices[row.item.id], rate: row.rate, note: source, date: importedOn };
       })) finish(`Imported ${ready.length} ${ready.length === 1 ? 'rate' : 'rates'}.`, 'import-prices');
     }, button('Choose another file', 'import-prices', '', 'text-button'));
   if (!ready.length) dialog.querySelector('[type=submit]').disabled = true;
@@ -699,12 +766,12 @@ function addQuote() {
   });
 }
 
-const validAmount = line => line.qty >= 0.0001 && line.qty <= 1e9 && cents(line) <= 1e12;
+const validAmount = line => line.qty >= 0.0001 && line.qty <= 1e9 && line.rate >= 0 && line.rate <= 1e9 && cents(line) <= 1e12;
 function lineForm(section, line) {
   const existing = Boolean(line);
   const catalog = '<label class="field">Use price book (optional)<select name="material">' +
     '<option value="">Enter a custom line</option>' +
-    starterPrices.map(item => `<option value="${item.id}">${escape(item.name)}</option>`).join('') + '</select></label>';
+    priceCatalog(state.prices).map(item => `<option value="${escape(item.id)}">${escape(item.name)}</option>`).join('') + '</select></label>';
   modal(existing ? 'Edit BOQ line' : 'Add manual item',
     (existing ? '' : textField('section', 'Work item name') + catalog) +
     `<label class="field">Cost type<select name="costType">${costTypes.map(type => `<option${type === (line ? costType(line) : "Other") ? " selected" : ""}>${type}</option>`).join("")}</select></label>` +
@@ -760,8 +827,7 @@ const actions = {
     app.querySelector('[data-action="tool"][aria-pressed="true"]').focus({ preventScroll: true });
   },
   reset: () => {
-    for (const field of takeoffTools[tool].fields) drafts[tool][field.key] = field.value;
-    if (takeoffTools[tool].cutList) drafts[tool].cutRows = 1;
+    drafts[tool] = Object.fromEntries(takeoffTools[tool].fields.map(field => [field.key, field.value]));
     render();
     app.querySelector('[data-action="reset"]').focus();
   },
@@ -831,6 +897,7 @@ const actions = {
     }
   }),
   'edit-price': value => {
+    if (productFamily(value)) return productForm(value);
     const material = starterPrices.find(item => item.id === value);
     const local = state.prices[value];
     modal('Edit unit rate', `<p><strong>${material.name}</strong> · per ${material.unit}</p>` +
@@ -840,10 +907,16 @@ const actions = {
         finish('Local rate saved.', 'edit-price', value);
     }, local ? button('Use starter rate', 'reset-price', value, 'text-button') : '');
   },
+  'add-product': () => productForm(),
+  'remove-product': value => modal('Remove product rate?',
+    '<p>This removes the product from the Price book and new estimates. Saved BOQs retain their rate and description.</p>',
+    'Remove product', () => {
+      if (change(next => { delete next.prices[value]; })) finish('Product rate removed.', 'add-product');
+    }),
   'import-prices': supplierImport,
   'supplier-template': () => {
     const csvCell = value => '"' + value.replaceAll('"', '""') + '"';
-    const rows = [supplierHeaders, ...starterPrices.map(item => [item.name, item.unit, ''])];
+    const rows = [supplierHeaders, ...priceCatalog(state.prices).map(item => [item.family ? item.id : item.name, item.unit, ''])];
     download('\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n'), 'Tantiya-supplier-prices.csv', 'text/csv;charset=utf-8');
   },
   'reset-price': value => {
@@ -878,11 +951,17 @@ document.addEventListener('click', event => {
 });
 
 app.addEventListener('input', event => {
-  if (event.target.form?.id !== 'measure-form') return;
-  drafts[tool][event.target.name] = event.target.value;
-  if (event.target.name === 'scope' || event.target.name === 'tileLayout') {
+  const field = event.target;
+  if (field.form?.id !== 'measure-form') return;
+  drafts[tool][field.name] = field.value;
+  if (['scope', 'tileLayout', 'framingLayout', 'mortarWasteMode', 'routeCount', 'slopeCount'].includes(field.name) || field.name.endsWith('Product')) {
+    const inSettings = field.closest('.calculator-settings');
+    const settingsOpen = app.querySelector('.calculator-settings')?.open;
     render();
-    document.getElementById(event.target.id).focus();
+    const replacement = document.getElementById(field.id);
+    const settings = app.querySelector('.calculator-settings');
+    if (settings && (inSettings || settingsOpen)) settings.open = true;
+    replacement?.focus();
     return;
   }
   refreshQuote();
