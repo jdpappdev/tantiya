@@ -72,7 +72,10 @@ export function activateConverter(panel) {
     result = convertUnits(value, category, source, target);
     const blank = !draft.amount.trim();
     const invalid = !blank && !Number.isFinite(result);
-    feedback.textContent = Number.isFinite(value) ? 'This result is outside the supported number range.' : 'Enter a valid value in the selected unit.';
+    feedback.textContent = '';
+    if (invalid) {
+      feedback.textContent = Number.isFinite(value) ? 'This result is outside the supported number range.' : 'Enter a valid value in the selected unit.';
+    }
     feedback.hidden = !invalid;
     amount.setAttribute('aria-invalid', String(invalid));
     resultNumber.textContent = Number.isFinite(result) ? format(result) : '—';
