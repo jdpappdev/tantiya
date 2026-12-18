@@ -7,6 +7,7 @@ import { quoteLimits, validQuoteDetails } from './client-quote.js';
 import { analyzeSupplierRows, readSupplierFile, supplierHeaders } from './supplier-import.js';
 import { compareRevisions, createRevision, revisionLabel } from './revisions.js';
 import { drawSketch } from './sketch.js';
+import { activateConverter, converterHtml } from './unit-converter-view.js';
 import logo from './logo.svg';
 import { wordmarkForTheme, wordmarkWidth, wordmarkHeight } from './brand.js';
 import calculatorIcon from './icons/calculator.svg';
@@ -28,6 +29,7 @@ const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 const pages = {
   calculator: [calculatorIcon, 'Calculators'],
+  converter: ['<span class="ruler-icon"></span>', 'Unit converter'],
   projects: [projectsIcon, 'Projects'],
   prices: [pricesIcon, 'Price book'],
   data: [backupIcon, 'Backup & restore'],
@@ -95,7 +97,8 @@ function header(title, description, actions = '') {
 
 function render() {
   const pickerScroll = app.querySelector('.tool-picker')?.scrollLeft ?? 0;
-  const content = { calculator, projects, prices, data }[page]();
+  const converter = () => header('Unit converter', 'Convert site measurements and supplier specs as you type.') + converterHtml();
+  const content = { calculator, converter, projects, prices, data }[page]();
   app.innerHTML = `<aside class="sidebar"><div class="brand">
     <img class="brand-mark" width="${wordmarkWidth}" height="${wordmarkHeight}" alt="Tantiya">
     </div><nav aria-label="Workspace"><span class="nav-title">WORKSPACE</span>
@@ -113,6 +116,7 @@ function render() {
     positionCalculatorPicker(pickerScroll);
     refreshQuote();
   }
+  if (page === 'converter') activateConverter(app.querySelector('#unit-converter'));
 }
 
 function positionCalculatorPicker(scrollLeft) {

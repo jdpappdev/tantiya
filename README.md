@@ -29,6 +29,10 @@ In **Pipe run** or **Rebar weight**, choose **Cut list from stock** under **Quan
 
 Ready-mix orders can use a supplier minimum and order increment. Roofing rounds each rectangular slope before adding the sheets together. Wire runs can combine several routes of one conductor size, with an extra length per wire for drops or terminations. Pipe estimates accept a fitting count and unit rate.
 
+## Convert units
+
+Open **Unit converter** to switch between length, area, volume, mass, pressure, and temperature. Results update as you type. Choose **Feet** to enter a tape reading such as `5 ft 8 1/2 in`, or **Inches** for a fraction such as `3/8`. **Swap units** reverses a conversion and uses the current result as the new input. **Copy number** copies the result without unit text or thousands separators. Conversion factors follow the [NIST Guide to the SI](https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b9).
+
 ## Reuse a work assembly
 
 Open **Calculators → Block wall assembly**, enter the net wall area in m², and set the labor rate per person-day. The assembly and detailed Block wall calculator share starter block dimensions and mortar yields. Adjust the module, cement bag weight, and mortar waste for the job. The assembly covers laying mortar and labor. **Add assembly to project** saves the preview as one BOQ work item with its component rates, quantities, and calculation basis.
