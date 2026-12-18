@@ -19,7 +19,7 @@
   --amber-hover: #ec9b0c;
   --status-dot: light-dark(#ad6300, #f4aa28);
   --steel-pale: light-dark(#f1f5fb, #1f304b);
-  --sketch-grid: light-dark(#6884a526, #95b2da2e);
+  --sketch-grid: light-dark(#6884a51f, #95b2da20);
   --focus: light-dark(#345c94, #9ac3ff);
   --danger: light-dark(#8b3127, #ffb7ae);
   --invalid: light-dark(#a33026, #f28b81);
@@ -113,7 +113,8 @@ main { padding: clamp(19px, 2.4vw, 33px) var(--workspace-gutter) 24px; max-width
 .eyebrow { color: var(--slate); margin-bottom: 5px; }
 .tag { padding: 3px 8px; border: 1px solid var(--line); border-radius: 5px; font: .74rem/1.4 var(--mono); color: var(--slate); }
 .blueprint {
-  height: clamp(132px, 14vw, 171px); overflow: hidden; margin: 9px 0 0; border-radius: 5px; background-color: var(--steel-pale);
+  aspect-ratio: 560 / 245; min-height: 130px; max-height: 208px;
+  overflow: hidden; margin: 9px 0 0; border-radius: 5px; background-color: var(--steel-pale);
   background-image: linear-gradient(var(--sketch-grid) 1px, transparent 1px), linear-gradient(90deg, var(--sketch-grid) 1px, transparent 1px);
   background-size: 16px 16px;
 }
@@ -190,7 +191,7 @@ main { padding: clamp(19px, 2.4vw, 33px) var(--workspace-gutter) 24px; max-width
   content: ''; display: inline-block; width: .72em; height: .72em; margin-inline-end: .4em;
   border: 1px solid var(--control-edge); border-radius: 2px;
 }
-.tile-key-full::before { background: light-dark(#d5e2f3, #42628b); }
+.tile-key-full::before { background: light-dark(#dce7ec, #577384); }
 .tile-key-cut::before { background: light-dark(#ffcd74, #a36517); }
 .tile-piece-lists { border-top: 1px solid var(--line); padding-top: 8px; }
 .tile-piece-lists > div { flex: 1 1 120px; }

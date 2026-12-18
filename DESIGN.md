@@ -6,7 +6,7 @@ Estimators and site staff need to move from measured dimensions to a purchase qu
 - **Type** uses bundled Manrope for navigation and headings, with a locally available monospace font for input values and technical labels. Table quantities use tabular numerals.
 - **Logo** uses the supplied three-dimensional T as the first letter of Tantiya, followed by the original lettering. In dark mode the navy strokes become light and the side face becomes lighter slate, with the amber top face sitting directly on the dark sidebar. PDF exports use the light-mode artwork. A simplified version of the T carries the same three faces into the 16 px browser icon.
 - **Navigation** pairs each label with a compact outline icon. Soft blue highlights the current page and calculator. Overflowing rows support touch swipes, mouse dragging, and a native scrollbar. The current selection stays in view.
-- **Quantity sketches** use a canvas drawing on a survey grid. They show current dimensions when the selected calculator supports them. The drawings are schematic.
+- **Quantity sketches** use offline canvas drawings with material-specific shapes, seams, and texture. Dimension marks use the live inputs and stay distinct from the material colors in both themes. The drawings are schematic.
 - **States** use visible focus indicators, status messages, and dialogs with keyboard focus. On phones, price and BOQ tables keep totals and edit actions visible, with supporting data grouped under the item name or rate. Revision comparisons scroll within their panels.
 
 Shared styles are in `src/style.css`. The quantity drawings are in `src/sketch.js`.

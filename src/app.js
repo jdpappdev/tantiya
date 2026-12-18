@@ -244,8 +244,12 @@ function calculator() {
   const picker = (tools, label) => `<div role="group" aria-label="${label}">${Object.entries(tools).map(([id, item]) =>
     `<button type="button" data-action="tool" data-value="${id}" aria-pressed="${id === tool}">${item.name}</button>`).join('')}</div>`;
   const recipe = assembly ? `<section class="assembly-recipe" aria-label="Allowances per square metre"><h3>Allowances per m²</h3><dl></dl></section>` : '';
-  const sketchTitle = slab ? 'Slab sketch' : gridSelected ? 'Straight-grid drawing'
-    : measurementGroups.size ? `First ${calc.repeat.label.toLowerCase()} sketch` : 'Quantity sketch';
+  const sketchTitles = {
+    slab: 'Slab sketch', wall: 'Hollow block sketch', rebar: 'Rebar sketch', tile: 'Tile sketch',
+    ceiling: 'Ceiling board sketch', paint: 'Painted wall sketch', roof: 'Roof sheet sketch', wire: 'Wire sketch', pipe: 'PVC pipe sketch',
+  };
+  const sketchTitle = gridSelected ? 'Straight-grid drawing'
+    : measurementGroups.size ? `First ${calc.repeat.label.toLowerCase()} sketch` : sketchTitles[calc.sketch];
   const hasSketch = !assembly && !cutListSelected;
   return header(calc.name, calc.desc) +
     `<section class="tool-picker" aria-label="Select a takeoff tool">

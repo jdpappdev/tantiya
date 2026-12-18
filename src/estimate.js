@@ -342,7 +342,7 @@ export const calculators = {
   },
   steel: {
     name: 'Rebar weight', trade: 'Steel', desc: 'Price rebar by total length or use a cut list to count stock bars.',
-    sketch: 'run', cutList: true, legacyDefaults: { bladeWidth: 0, cutRows: 1, supplierMass: 0 }, fields: [
+    sketch: 'rebar', cutList: true, legacyDefaults: { bladeWidth: 0, cutRows: 1, supplierMass: 0 }, fields: [
       { key: 'scope', label: 'Quantity basis', value: 'basic', options: [['basic', 'Total cut length'], ['stock', 'Cut list from stock']] },
       field('diameter', 'Bar diameter', 'mm', 12, 6, 50),
       { ...field('supplierMass', 'Supplier weight (0 uses diameter)', 'kg/m', 0, 0, 30), hint: 'Use the published kg per metre for the selected bar if available.' },
@@ -368,7 +368,7 @@ export const calculators = {
   },
   tile: {
     name: 'Floor tiles', trade: 'Finishes', desc: 'Count tiles by area or lay out a straight grid. Add grout and labor for a detailed takeoff.',
-    sketch: 'slab', settings: 'Grout and installation labor',
+    sketch: 'tile', settings: 'Grout and installation labor',
     legacyDefaults: { tileLayout: 'area' },
     settingsHint: 'Use the grout manufacturer’s mixed density and package weight. Match the Price book rate to the bag size.',
     fields: [scopeField('Tiles and adhesive', 'Include grout and labor'),
@@ -483,7 +483,7 @@ export const calculators = {
   },
   roof: {
     name: 'Roofing sheets', trade: 'Roofing', desc: 'Estimate sheets for one or more rectangular slopes using the same sheet profile.',
-    sketch: 'slab', settings: 'Roofing accessories and labor',
+    sketch: 'roof', settings: 'Roofing accessories and labor',
     legacyDefaults: { slopeCount: 1 }, repeat: { key: 'slopeCount', label: 'Slope', fields: roofGroup },
     settingsHint: 'Use the specified fastening plan, measured sealant joints, and flashing runs. Use zero to omit an accessory.',
     fields: [scopeField('Sheets only', 'Sheets, accessories, and labor'), measurementCount('slopeCount', 'Number of slopes'), ...roofGroup,
@@ -520,7 +520,7 @@ export const calculators = {
   },
   wire: {
     name: 'Wire run', trade: 'Electrical', desc: 'Combine measured wire routes of the same conductor size, including drops and terminations.',
-    sketch: 'run', legacyDefaults: { routeCount: 1, tails: 0 }, repeat: { key: 'routeCount', label: 'Route', fields: wireGroup },
+    sketch: 'wire', legacyDefaults: { routeCount: 1, tails: 0 }, repeat: { key: 'routeCount', label: 'Route', fields: wireGroup },
     fields: [measurementCount('routeCount', 'Number of routes'), ...wireGroup, waste(10)],
     method: 'For each route, add extra length per wire to the measured route and multiply by wire count. Add waste to the total and round up to whole metres.',
     get(v) {
@@ -532,7 +532,7 @@ export const calculators = {
   },
   pipe: {
     name: 'Pipe run', trade: 'Plumbing', desc: 'Estimate a measured route or plan individual cuts from stock pipe lengths.',
-    sketch: 'run', cutList: true, legacyDefaults: { bladeWidth: 0, cutRows: 1, fittingCount: 0, fittingRate: 0 },
+    sketch: 'pipe', cutList: true, legacyDefaults: { bladeWidth: 0, cutRows: 1, fittingCount: 0, fittingRate: 0 },
     settings: 'Fittings', settingsHint: 'Enter a count and quoted rate for fittings with the same unit price.', fields: [
       { key: 'scope', label: 'Quantity basis', value: 'basic', options: [['basic', 'Total route length'], ['stock', 'Cut list from stock']] },
       { ...routeLength(18), scope: 'basic' }, { ...field('stock', 'Length per pipe', 'm', 3, 0.1, 20), scope: 'basic' },
