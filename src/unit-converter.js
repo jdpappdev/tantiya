@@ -50,29 +50,47 @@ export const unitCategories = {
 };
 
 const decimalPattern = /^[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+const footMark = /\s*(?:ft|['′’])$/i;
+const inchMark = /\s*(?:in|["″”])$/i;
+const fractions = { '¼': '1/4', '½': '1/2', '¾': '3/4', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8' };
 
 function readDecimal(text) {
   return decimalPattern.test(text) ? Number(text.replaceAll(',', '')) : NaN;
 }
 
 function readFraction(text) {
-  const match = /^([+-]?)(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)$/.exec(text);
-  if (!match) return readDecimal(text);
+  const input = text.replace(/[¼½¾⅛⅜⅝⅞]/g, glyph => ' ' + fractions[glyph]).trim().replace(/^([+-])\s+/, '$1');
+  const match = /^([+-]?)(?:(\d+)\s+)?(\d+)\s*\/\s*(\d+)$/.exec(input);
+  if (!match) return readDecimal(input);
   const [, sign, whole = '0', numerator, denominator] = match;
   return (sign === '-' ? -1 : 1) * (Number(whole) + Number(numerator) / Number(denominator));
 }
 
+function readImperialLength(input) {
+  const tape = /^([+-]?)(\d+)\s*(?:ft|['′’])\s*(.+?)\s*(?:in|["″”])$/i.exec(input);
+  if (tape) {
+    const [, sign, feet, inches] = tape;
+    const amount = /^[+-]/.test(inches) ? NaN : (sign === '-' ? -1 : 1) * (Number(feet) * 12 + readFraction(inches));
+    return { unit: 'in', amount };
+  }
+  if (footMark.test(input)) return { unit: 'ft', amount: readFraction(input.replace(footMark, '')) };
+  if (inchMark.test(input)) return { unit: 'in', amount: readFraction(input.replace(inchMark, '')) };
+  return null;
+}
+
 export function readConversionAmount(text, fromUnit) {
   const input = text.trim().replaceAll('−', '-');
-  if (fromUnit === 'ft') {
-    const tape = /^([+-]?)(\d+)\s*(?:ft\b|['′])\s*(?:(.+?)\s*(?:in\b|["″]))?$/i.exec(input);
-    if (tape) {
-      const [, sign, feet, inches = '0'] = tape;
-      const inchAmount = readFraction(inches);
-      return /^[+-]/.test(inches) ? NaN : (sign === '-' ? -1 : 1) * (Number(feet) + inchAmount / 12);
-    }
-  }
-  return fromUnit === 'ft' || fromUnit === 'in' ? readFraction(input) : readDecimal(input);
+  if (fromUnit !== 'ft' && fromUnit !== 'in') return readDecimal(input);
+  const imperial = readImperialLength(input);
+  return imperial ? convertUnits(imperial.amount, 'length', imperial.unit, fromUnit) : readFraction(input);
+}
+
+export function readCalculatorLength(text, metricUnit) {
+  const input = text.trim().replaceAll('−', '-');
+  const imperial = readImperialLength(input);
+  if (!imperial) return { value: readDecimal(input), converted: false };
+  const value = convertUnits(imperial.amount, 'length', imperial.unit, metricUnit);
+  return { value: Number(value.toPrecision(15)), converted: true };
 }
 
 export function convertUnits(amount, category, from, to) {

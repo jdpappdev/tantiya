@@ -17,6 +17,8 @@ To try a filled-in estimate, open **Projects → Load sample project**. The samp
 
 Calculators cover concrete slabs, block walls, rebar weight, floor tiles, ceiling boards, wall paint, roofing sheets, wire runs, and pipe runs. Check specified materials, supplier pack sizes, coverage, and site allowances before purchasing.
 
+Enter tape readings such as `5 ft 8 1/2 in` or `3/8 in` directly in fields measured in metres or millimetres. The calculator shows the metric equivalent and uses it in the estimate. A number without a unit uses the unit shown on the field.
+
 **Ceiling estimate** supports a boards-only takeoff and a full ceiling estimate for a flat rectangular room. Choose gypsum or fiber cement board. For the full estimate, use the framing, fixings, and labor settings to match your drawings and stock sizes. The estimate includes separate material and labor amounts and saves each component as its own BOQ line.
 
 Set **Framing layout** to **Set edge offsets** to place the first and last furring runs and carrying channels from opposite walls. Enter the specified splice overlap separately for each framing material. When overlap is entered and required, stock quantities use full lengths before the final cut in each run.

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { convertUnits, readConversionAmount } from '../src/unit-converter.js';
+import { convertUnits, readCalculatorLength, readConversionAmount } from '../src/unit-converter.js';
 
 const closeTo = (actual, expected) => assert.ok(Math.abs(actual - expected) <= Math.abs(expected) * 1e-12,
   `Expected ${expected}, received ${actual}`);
@@ -34,6 +34,19 @@ test('accepts tape readings, fractions, and correctly grouped decimals', () => {
   assert.equal(readConversionAmount('-1 1/2', 'in'), -1.5);
   assert.equal(readConversionAmount('1,204.25', 'm'), 1204.25);
   assert.equal(readConversionAmount('−.25e3', 'Pa'), -250);
+});
+
+test('calculator lengths use the displayed metric unit for bare values and convert tape readings', () => {
+  assert.deepEqual(readCalculatorLength('1.7399', 'm'), { value: 1.7399, converted: false });
+  assert.deepEqual(readCalculatorLength('125', 'mm'), { value: 125, converted: false });
+  assert.deepEqual(readCalculatorLength('5 ft 8 1/2 in', 'm'), { value: 1.7399, converted: true });
+  assert.deepEqual(readCalculatorLength('5’8½”', 'mm'), { value: 1739.9, converted: true });
+  assert.deepEqual(readCalculatorLength('5ft8.5in', 'mm'), { value: 1739.9, converted: true });
+  assert.deepEqual(readCalculatorLength('3/8 in', 'mm'), { value: 9.525, converted: true });
+  assert.deepEqual(readCalculatorLength('2.5 ft', 'm'), { value: 0.762, converted: true });
+  for (const value of ['', '4 feet and 3', '1/0 in', '5 ft -2 in', 'five in']) {
+    assert.ok(Number.isNaN(readCalculatorLength(value, 'm').value), value);
+  }
 });
 
 test('rejects invalid input, mismatched units, and results outside the number range', () => {

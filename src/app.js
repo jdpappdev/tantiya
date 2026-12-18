@@ -8,6 +8,7 @@ import { analyzeSupplierRows, readSupplierFile, supplierHeaders } from './suppli
 import { compareRevisions, createRevision, revisionLabel } from './revisions.js';
 import { drawSketch } from './sketch.js';
 import { activateConverter, converterHtml } from './unit-converter-view.js';
+import { readCalculatorLength } from './unit-converter.js';
 import logo from './logo.svg';
 import { wordmarkForTheme, wordmarkWidth, wordmarkHeight } from './brand.js';
 import calculatorIcon from './icons/calculator.svg';
@@ -97,6 +98,7 @@ function header(title, description, actions = '') {
 
 function render() {
   const pickerScroll = app.querySelector('.tool-picker')?.scrollLeft ?? 0;
+  const navScroll = app.querySelector('.sidebar nav')?.scrollLeft ?? 0;
   const converter = () => header('Unit converter', 'Convert site measurements and supplier specs as you type.') + converterHtml();
   const content = { calculator, converter, projects, prices, data }[page]();
   app.innerHTML = `<aside class="sidebar"><div class="brand">
@@ -112,40 +114,94 @@ function render() {
     </div></div>
     <main id="workspace">${storageError ? `<p class="notice" role="alert">${escape(storageError)}</p>` : ''}${content}</main></div>`;
   app.querySelector('.brand-mark').src = wordmarkForTheme(isDark());
+  setupRail(app.querySelector('.sidebar nav'), '[aria-current="page"]', navScroll);
   if (page === 'calculator') {
-    positionCalculatorPicker(pickerScroll);
+    setupRail(app.querySelector('.tool-picker'), '[aria-pressed="true"]', pickerScroll);
     refreshQuote();
   }
   if (page === 'converter') activateConverter(app.querySelector('#unit-converter'));
 }
 
-function positionCalculatorPicker(scrollLeft) {
-  const picker = app.querySelector('.tool-picker');
-  if (picker.scrollWidth <= picker.clientWidth) return;
-  picker.scrollLeft = scrollLeft;
-  const bounds = picker.getBoundingClientRect();
-  const active = picker.querySelector('[aria-pressed="true"]').getBoundingClientRect();
-  const inset = parseFloat(getComputedStyle(picker).scrollPaddingLeft) || 0;
-  if (active.left < bounds.left + inset) picker.scrollLeft += active.left - bounds.left - inset;
-  else if (active.right > bounds.right - inset) picker.scrollLeft += active.right - bounds.right + inset;
+function setupRail(rail, selected, scrollLeft) {
+  enableRailMouseDrag(rail);
+  if (rail.scrollWidth <= rail.clientWidth) return;
+  rail.scrollLeft = scrollLeft;
+  const bounds = rail.getBoundingClientRect();
+  const active = rail.querySelector(selected).getBoundingClientRect();
+  const inset = parseFloat(getComputedStyle(rail).scrollPaddingLeft) || 0;
+  if (active.left < bounds.left + inset) rail.scrollLeft += active.left - bounds.left - inset;
+  else if (active.right > bounds.right - inset) rail.scrollLeft += active.right - bounds.right + inset;
 }
 
-function numeric(id, label, value, { key = id, unit = '', min = 0, max = 1e9, step = 'any', describedBy = '', locked = false } = {}) {
-  return `<label class="field" for="${id}"><span>${label}</span><span class="input-wrap">
-    <input id="${id}" name="${key}" type="number" inputmode="${step === 1 ? 'numeric' : 'decimal'}"
-      value="${escape(value)}" required min="${min}" max="${max}" step="${step}"${locked ? ' readonly' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''}>
-    ${unit ? `<span class="unit">${unit}</span>` : ''}</span></label>`;
+function enableRailMouseDrag(rail) {
+  let drag;
+  let suppressClick = false;
+
+  rail.addEventListener('pointerdown', event => {
+    suppressClick = false;
+    if (event.pointerType !== 'mouse' || event.button !== 0 || rail.scrollWidth <= rail.clientWidth) return;
+    const contentBottom = rail.getBoundingClientRect().top + rail.clientTop + rail.clientHeight;
+    if (event.clientY >= contentBottom) return;
+    drag = { id: event.pointerId, x: event.clientX, scrollLeft: rail.scrollLeft, scrolling: false };
+  });
+
+  rail.addEventListener('pointermove', event => {
+    if (!drag || drag.id !== event.pointerId) return;
+    const distance = event.clientX - drag.x;
+    if (!drag.scrolling) {
+      if (Math.abs(distance) < 6) return;
+      drag.scrolling = true;
+      rail.setPointerCapture(event.pointerId);
+      rail.classList.add('is-dragging');
+    }
+    event.preventDefault();
+    rail.scrollLeft = drag.scrollLeft - distance;
+  });
+
+  function endDrag(event) {
+    if (!drag || drag.id !== event.pointerId) return;
+    suppressClick = drag.scrolling;
+    rail.classList.remove('is-dragging');
+    drag = undefined;
+  }
+
+  rail.addEventListener('pointerup', endDrag);
+  rail.addEventListener('pointercancel', endDrag);
+  rail.addEventListener('lostpointercapture', endDrag);
+  rail.addEventListener('pointerleave', event => {
+    if (drag && !drag.scrolling) endDrag(event);
+  });
+  rail.addEventListener('click', event => {
+    if (!suppressClick || event.detail === 0) return;
+    suppressClick = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
 }
+
+function numeric(id, label, value, { key = id, unit = '', min = 0, max = 1e9, step = 'any', describedBy = '', locked = false, lengthUnit = '' } = {}) {
+  const inputType = lengthUnit
+    ? `type="text" data-length-unit="${lengthUnit}" autocomplete="off" spellcheck="false" maxlength="80"`
+    : `type="number" inputmode="${step === 1 ? 'numeric' : 'decimal'}" min="${min}" max="${max}" step="${step}"`;
+  const labelUnit = lengthUnit ? ` <span class="dimension-unit">${lengthUnit}</span>` : '';
+  return `<label class="field" for="${id}"><span>${label}${labelUnit}</span><span class="input-wrap">
+    <input id="${id}" name="${key}" ${inputType} value="${escape(value)}" required${locked ? ' readonly' : ''}${describedBy ? ` aria-describedby="${describedBy}"` : ''}>
+    ${unit && !lengthUnit ? `<span class="unit">${unit}</span>` : ''}</span></label>`;
+}
+
+const lengthInputUnit = field => !field.locked && ['m', 'mm'].includes(field.unit) ? field.unit : '';
 
 function fieldHtml(field, value) {
   const id = 'dimension-' + field.key;
-  const describedBy = (field.hint ? id + '-hint ' : '') + id + '-feedback';
+  const lengthUnit = lengthInputUnit(field);
+  const describedBy = [field.hint && id + '-hint', lengthUnit && id + '-equivalent', id + '-feedback'].filter(Boolean).join(' ');
   const control = field.options
     ? `<label class="field" for="${id}"><span>${field.label}</span><select name="${field.key}" id="${id}" aria-describedby="${describedBy}">
       ${field.options.map(([key, label]) => `<option value="${escape(key)}" ${key === value ? 'selected' : ''}>${escape(label)}</option>`).join('')}</select></label>`
-    : numeric(id, field.label, value, { ...field, describedBy });
+    : numeric(id, field.label, value, { ...field, describedBy, lengthUnit });
   return `<div class="measure-field${['scope', 'tileLayout', 'framingLayout'].includes(field.key) ? ' measure-mode' : ''}">${control}
     ${field.hint ? `<small class="input-hint" id="${id}-hint">${field.hint}</small>` : ''}
+    ${lengthUnit ? `<small class="input-equivalent" id="${id}-equivalent" hidden></small>` : ''}
     <small class="input-feedback" id="${id}-feedback" hidden></small></div>`;
 }
 
@@ -163,36 +219,47 @@ function cutListInputs(fields, values) {
 
 function calculator() {
   const calc = takeoffTools[tool];
+  const slab = tool === 'slab';
   const assembly = assemblies[tool];
   const draft = drafts[tool];
   const products = estimateProducts(tool, draft, state.prices);
   const values = { ...draft, ...products.overrides };
   const fields = calculatorFields(calc, values);
+  const acceptsTape = fields.some(field => lengthInputUnit(field) && !Object.hasOwn(products.overrides, field.key));
   const gridSelected = tool === 'tile' && values.tileLayout === 'grid';
   const cutListSelected = calc.cutList && values.scope === 'stock';
   const renderFields = group => group.map(field => {
     const locked = Object.hasOwn(products.overrides, field.key);
-    return fieldHtml(locked ? { ...field, locked, hint: 'Set by the selected product.' } : field,
-      values[field.key] ?? field.value);
+    const label = slab && field.key === 'count' ? 'Slab count' : field.label;
+    return fieldHtml({ ...field, label, locked, hint: locked ? 'Set by the selected product.' : field.hint }, values[field.key] ?? field.value);
   }).join('');
   const detailed = fields.filter(field => field.detailed);
+  const mainFields = fields.filter(field => !field.detailed && !field.cutRow && !field.repeatRow);
+  const dimensionFields = mainFields.filter(field => ['m', 'mm', 'm²'].includes(field.unit) && !field.options);
+  const setupFields = mainFields.filter(field => field.options || field.key === calc.repeat?.key);
+  const remainingFields = mainFields.filter(field => !dimensionFields.includes(field) && !setupFields.includes(field));
+  const tapeNote = acceptsTape ? '<p class="measurement-note" id="measurement-note">Lengths accept tape readings like <b>5 ft 8 1/2 in</b>.</p>' : '';
   const groups = new Set(detailed.map(field => field.group).filter(Boolean));
   const measurementGroups = new Set(fields.filter(field => field.repeatRow).map(field => field.repeatRow));
   const picker = (tools, label) => `<div role="group" aria-label="${label}">${Object.entries(tools).map(([id, item]) =>
     `<button type="button" data-action="tool" data-value="${id}" aria-pressed="${id === tool}">${item.name}</button>`).join('')}</div>`;
   const recipe = assembly ? `<section class="assembly-recipe" aria-label="Allowances per square metre"><h3>Allowances per m²</h3><dl></dl></section>` : '';
-  return header('Material calculators', 'Measure the work, price the materials, and build your bill of quantities.') +
+  const sketchTitle = slab ? 'Slab sketch' : gridSelected ? 'Straight-grid drawing'
+    : measurementGroups.size ? `First ${calc.repeat.label.toLowerCase()} sketch` : 'Quantity sketch';
+  const hasSketch = !assembly && !cutListSelected;
+  return header(calc.name, calc.desc) +
     `<section class="tool-picker" aria-label="Select a takeoff tool">
       ${picker(calculators, 'Material calculators')}
       ${picker(assemblies, 'Work assemblies')}
     </section>
-    <div class="worksheet">
+    <div class="worksheet${hasSketch ? ' worksheet-with-sketch' : ''}">
       <section class="panel measure" aria-labelledby="measure-title">
-        <div class="panel-heading"><div><p class="eyebrow">${calc.trade}</p><h2 id="measure-title">${calc.name}</h2><p>${calc.desc}</p></div>
-          <span class="tag">${assembly ? 'Per m²' : 'Metric'}</span></div>
-        <form id="measure-form" aria-labelledby="measure-title"><div class="form-grid">
-          ${renderFields(fields.filter(field => !field.detailed && !field.cutRow && !field.repeatRow))}
-        </div>
+        <div class="panel-heading"><h2 id="measure-title">Measurements</h2>${assembly ? '<span class="tag">Per m²</span>' : ''}</div>
+        <form id="measure-form" aria-labelledby="measure-title"${acceptsTape ? ' aria-describedby="measurement-note"' : ''}>
+        ${setupFields.length ? `<div class="form-grid worksheet-setup">${renderFields(setupFields)}</div>` : ''}
+        ${dimensionFields.length ? `<fieldset class="worksheet-dimensions"><legend>${slab ? 'Slab dimensions' : 'Dimensions'}</legend>
+          <div class="form-grid">${renderFields(dimensionFields)}</div>${tapeNote}</fieldset>` : tapeNote}
+        ${remainingFields.length ? `<div class="form-grid worksheet-allowances">${renderFields(remainingFields)}</div>` : ''}
         ${[...measurementGroups].map(group => `<fieldset class="calculator-field-group"><legend>${calc.repeat.label} ${group}</legend>
           <div class="form-grid">${renderFields(fields.filter(field => field.repeatRow === group))}</div></fieldset>`).join('')}
         ${products.fields.length ? `<fieldset class="calculator-field-group product-options"><legend>Price book products</legend>
@@ -205,19 +272,20 @@ function calculator() {
         </details>` : ''}
         ${cutListSelected ? cutListInputs(fields, values) : ''}
         <div class="measure-actions">${button('Reset inputs', 'reset', '', 'text-button')}</div></form>
-        ${assembly || cutListSelected ? '' : `<div class="blueprint"><canvas width="560" height="245" aria-hidden="true"></canvas><span>${gridSelected ? 'STRAIGHT-GRID PLAN' :
-          measurementGroups.size ? `FIRST ${calc.repeat.label.toUpperCase()} SKETCH` : 'QUANTITY SKETCH'}</span></div>`}
         ${recipe}
       </section>
       <section class="panel result" aria-labelledby="result-title">
-        <div class="panel-heading"><div><p class="eyebrow">${assembly ? 'WORK ASSEMBLY' : 'MATERIAL TAKEOFF'}</p><h2 id="result-title">Estimate</h2></div></div>
+        <div class="panel-heading"><h2 id="result-title">Estimate</h2></div>
         <div id="estimate-result"></div><span id="estimate-status" class="sr-only" role="status"></span>
         <details id="quantity-breakdown" class="quantity-breakdown">
           <summary>How quantities were calculated</summary><ul></ul>
         </details>
-        ${button(assembly ? 'Add assembly to project' : '＋ Add to project', 'add', '', 'primary wide')}
-        <p class="rate-link">Review unit rates in the ${button('price book', 'page', 'prices', 'inline-button')}.</p>
+        <div class="result-actions">${button(assembly ? 'Add assembly to project' : 'Add to project', 'add', '', 'primary')}
+          ${button('Price book', 'page', 'prices', 'text-button')}</div>
       </section>
+      ${hasSketch ? `<section class="panel worksheet-sketch" aria-labelledby="worksheet-sketch-title">
+        <div class="panel-heading"><h2 id="worksheet-sketch-title">${sketchTitle}</h2><span class="schematic-label">Schematic</span></div>
+        <div class="blueprint"><canvas width="560" height="245" aria-hidden="true"></canvas></div></section>` : ''}
     </div>
     <div class="method"><strong>Estimate basis</strong><span id="estimate-method">${calc.method}</span></div>`;
 }
@@ -283,11 +351,22 @@ function ceilingFramingBreakdown(framing) {
   </section>`;
 }
 
+function measurementValue(input) {
+  const unit = input.dataset.lengthUnit;
+  if (!unit) return input.type === 'number' ? input.valueAsNumber : input.value;
+  const { value, converted } = readCalculatorLength(input.value, unit);
+  const equivalent = document.getElementById(input.id + '-equivalent');
+  const showEquivalent = converted && Number.isFinite(value);
+  equivalent.textContent = showEquivalent ? `${number(value, 6)} ${unit} equivalent` : '';
+  equivalent.hidden = !showEquivalent;
+  return value;
+}
+
 function refreshQuote() {
   const form = document.querySelector('#measure-form');
   const values = Object.fromEntries(Array.from(form.elements)
     .filter(input => input.name)
-    .map(input => [input.name, input.type === 'number' ? input.valueAsNumber : input.value]));
+    .map(input => [input.name, measurementValue(input)]));
   if (takeoffTools[tool].cutList && values.scope === 'stock') values.cutRows = drafts[tool].cutRows ?? 1;
   for (const field of calculatorFields(takeoffTools[tool], values)) {
     if (field.quantityKey) form.elements.namedItem(field.key).disabled = !isUsedField(field, values);
@@ -348,7 +427,8 @@ function refreshQuote() {
       input.setAttribute('aria-invalid', 'true');
       const feedback = document.getElementById(input.id + '-feedback');
       feedback.hidden = false;
-      feedback.textContent = error.message;
+      feedback.textContent = input.dataset.lengthUnit && !Number.isFinite(values[input.name])
+        ? `Enter a number in ${input.dataset.lengthUnit} or a tape reading like 5 ft 8 1/2 in.` : error.message;
       const settings = input.closest('details');
       if (settings) settings.open = true;
     }
@@ -397,7 +477,7 @@ function projects() {
     return revision ? projectDetail(revision.estimate, revision) : projectDetail(project);
   }
   const sampleLabel = state.projects.some(item => item.id === sampleProjectId) ? 'Open sample project' : 'Load sample project';
-  const actions = button(sampleLabel, 'sample-project') + button('＋ New project', 'new-project', '', 'primary');
+  const actions = button(sampleLabel, 'sample-project') + button('New project', 'new-project', '', 'primary');
   return header('Projects', 'Open a saved estimate or start a new bill of quantities.', actions) +
     (state.projects.length ? `<div class="project-list">${[...state.projects].reverse().map(item => `<article class="panel project-card">
       <p class="eyebrow">${item.sections.length} work item${item.sections.length === 1 ? '' : 's'}</p><h2>${escape(item.name)}</h2>
@@ -417,14 +497,14 @@ function projectDetail(project, revision) {
   const costing = projectCosting(project);
   const actions = revision ? button('Client quote PDF', 'client-quote', revision.id, 'primary')
     : button('Estimate revisions', 'show-revisions') + button('Edit project', 'edit-project') +
-      button('＋ Manual item', 'manual', '', 'primary');
+      button('Manual item', 'manual', '', 'primary');
   const title = revision ? revisionLabel(revision, revision.number) : project.name;
   const details = revision ? [project.name, project.location, 'Saved ' + revision.date] : [project.location, 'Updated ' + project.updated];
   const back = revision ? button('All revisions', 'show-revisions', '', 'text-button back')
     : button('All projects', 'page', 'projects', 'text-button back');
   return back + header(title, details.filter(Boolean).map(escape).join(' · '), actions) +
     (revision?.note ? `<p class="notice revision-note">${escape(revision.note)}</p>` : '') +
-    `<div class="project-summary"><div><span>QUOTED TOTAL</span><strong>${php(costing.quoted)}</strong></div>
+    `<div class="project-summary"><div><span class="project-summary-label">Quoted total</span><strong>${php(costing.quoted)}</strong></div>
       ${lines.length ? revisionDownloads(revision?.id) : ''}</div>` +
     `<section class="panel boq-section"><div class="panel-heading"><h2>Project costing</h2>${revision ? '' : button('Edit overhead and markup', 'cost-settings')}</div>
       <dl class="cost-breakdown">${costing.rows.map(([label, amount]) => `<div><dt>${label}</dt><dd>${php(amount / 100)}</dd></div>`).join('')}</dl></section>` +
@@ -432,9 +512,14 @@ function projectDetail(project, revision) {
       <div class="panel-heading"><div><p class="eyebrow">WORK ITEM ${String(index + 1).padStart(2, '0')}</p><h2>${escape(section.name)}</h2>
       ${section.inputs ? `<p>${escape(section.inputs)}</p>` : ''}</div>${revision ? '' : button('Remove item', 'remove', section.id, 'text-button')}</div>
       ${tableRegion('BOQ lines', `<table class="boq"><thead><tr>${['Description', 'Quantity', 'Unit rate', 'Amount'].map(column).join('')}${revision ? '' : column('Action')}</tr></thead>
-      <tbody>${section.lines.map(line => `<tr><th scope="row">${escape(line.name)}<small>${costType(line)} · ${escape(line.source)}</small></th>
-        <td>${number(line.qty, 4)} ${escape(line.unit)}</td><td>${php(line.rate)}</td><td>${php(cents(line) / 100)}</td>
-        ${revision ? '' : `<td>${button('<span>Edit<span class="sr-only"> ' + escape(line.name) + '</span></span>', 'edit-line', section.id + '/' + line.id, 'text-button')}</td>`}</tr>`).join('')}</tbody></table>`)}
+      <tbody>${section.lines.map(line => {
+        const quantity = `${number(line.qty, 4)} ${escape(line.unit)}`;
+        const rate = php(line.rate);
+        return `<tr><th scope="row">${escape(line.name)}<small class="mobile-table-detail">${quantity} × ${rate}</small>
+          <small>${costType(line)} · ${escape(line.source)}</small></th>
+          <td>${quantity}</td><td>${rate}</td><td>${php(cents(line) / 100)}</td>
+          ${revision ? '' : `<td>${button('<span>Edit<span class="sr-only"> ' + escape(line.name) + '</span></span>', 'edit-line', section.id + '/' + line.id, 'text-button')}</td>`}</tr>`;
+      }).join('')}</tbody></table>`)}
       ${section.method ? `<p class="basis">${escape(section.method)}</p>` : ''}</section>`).join('') :
     `<div class="panel empty"><h2>Your bill of quantities is empty</h2><p>Add a calculator result or create a manual line for labor, delivery, equipment, or other costs.</p>
       ${button('Open calculators', 'page', 'calculator')}</div>`) +
@@ -511,9 +596,11 @@ function prices() {
       <thead><tr>${['Material', 'Trade', 'Unit', 'Unit rate', 'Source', 'Action'].map(column).join('')}</tr></thead>
       <tbody>${priceCatalog(state.prices).map(item => {
         const local = state.prices[item.id];
-        const price = priceFor(item.id, state.prices);
-        return `<tr><th scope="row">${escape(item.name)}</th><td>${item.trade}</td><td>${item.unit}</td><td>${php(price.rate)}</td>
-          <td>${local ? escape(local.note || 'User-entered rate') + ' · ' + local.date : 'Starter allowance'}</td>
+        const { rate } = priceFor(item.id, state.prices);
+        const source = local ? escape(local.note || 'User-entered rate') + ' · ' + local.date : 'Starter allowance';
+        return `<tr><th scope="row">${escape(item.name)}<small class="mobile-table-detail">${item.trade} · ${source}</small></th>
+          <td>${item.trade}</td><td>${item.unit}</td><td>${php(rate)}<small class="mobile-table-detail">per ${item.unit}</small></td>
+          <td>${source}</td>
           <td>${button('Edit<span class="sr-only"> ' + escape(item.name) + '</span>', 'edit-price', item.id, 'text-button')}</td></tr>`;
       }).join('')}</tbody></table>`)}</section>`;
 }
