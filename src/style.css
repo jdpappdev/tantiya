@@ -113,7 +113,7 @@ main { padding: clamp(19px, 2.4vw, 33px) var(--workspace-gutter) 24px; max-width
 .eyebrow { color: var(--slate); margin-bottom: 5px; }
 .tag { padding: 3px 8px; border: 1px solid var(--line); border-radius: 5px; font: .74rem/1.4 var(--mono); color: var(--slate); }
 .blueprint {
-  aspect-ratio: 560 / 245; min-height: 130px; max-height: 208px;
+  width: 100%; aspect-ratio: 560 / 245; min-height: 130px; max-height: 208px;
   overflow: hidden; margin: 9px 0 0; border-radius: 5px; background-color: var(--steel-pale);
   background-image: linear-gradient(var(--sketch-grid) 1px, transparent 1px), linear-gradient(90deg, var(--sketch-grid) 1px, transparent 1px);
   background-size: 16px 16px;
